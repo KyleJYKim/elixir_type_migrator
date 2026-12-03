@@ -8,7 +8,7 @@ defmodule ElixirTypeMigrator.MigrateTest do
              %{function: "double", line: 4, form: "(integer() -> integer())"},
              %{function: "next", line: 7, form: "(integer() -> integer())"},
              %{function: "ok", line: 11, form: "(atom() -> :ok)"},
-             %{function: "label", line: 14, form: "(atom() -> dynamic())"}
+             %{function: "label", line: 14, form: "(atom() -> term())"}
            ] = ElixirTypeMigrator.annotations(@demo)
   end
 
@@ -21,6 +21,9 @@ defmodule ElixirTypeMigrator.MigrateTest do
     ok = Enum.find(warnings, &(&1.function == "ok"))
     assert %{file: "lib/demo.ex", line: 12, module: "Demo", arity: 1} = ok
     assert ok.message =~ "but @assert_type expects:\n\n    :ok"
+
+    # label/1 returns String.t(), which is unresolved: no false positive.
+    assert [%{function: "ok"}] = warnings
 
     # The source itself is untouched.
     refute File.read!(Path.join(@demo, "lib/demo.ex")) =~ "@assert_type_form"

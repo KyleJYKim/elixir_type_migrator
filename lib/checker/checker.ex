@@ -300,7 +300,7 @@ defmodule ElixirTypeMigrator.Checker do
 
   defp trim_indent(line, n) do
     case line do
-      <<pad::binary-size(n), rest::binary>> -> if String.trim(pad) == "", do: rest, else: line
+      <<pad::binary-size(^n), rest::binary>> -> if String.trim(pad) == "", do: rest, else: line
       _ -> String.trim_leading(line)
     end
   end

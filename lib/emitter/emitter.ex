@@ -938,9 +938,20 @@ defmodule ElixirTypeMigrator.Emitter do
     end)
   end
 
+  # Renders each spec as an `@assert_type_form` string.
+  #
+  # Every type is rendered at a polarity: :neg for arguments, :pos for returns;
+  # the arguments of a function type flip it. An unresolved type must leave its
+  # part of the contract unchecked. In arguments `dynamic()` does that. In returns
+  # it does not, because the fork checks asserted returns with strict subtyping,
+  # under which no body type is a subtype of `dynamic()` (gldubc/elixir 3684a541).
+  # So in returns an unresolved type becomes its upper bound: `term()`, and `t`
+  # for `dynamic(t)`.
   defp descrize_elixir_types_in_string(renamed_grouped_translated_spec_list) do
-    descrizing = fn type, descrizing_fun ->
-      descrizing_fun = &descrizing_fun.(&1, descrizing_fun)
+    descrizing = fn type, pol, descrizing_fun ->
+      raw_fun = descrizing_fun
+      descrizing_fun = &raw_fun.(&1, pol, raw_fun)
+      flipped_fun = &raw_fun.(&1, flip(pol), raw_fun)
 
       case type do
         {:union, {type_left, type_right}} ->
@@ -960,8 +971,8 @@ defmodule ElixirTypeMigrator.Emitter do
             types_in
             |> Enum.reduce("", fn type_in, acc ->
               if acc == "",
-                do: "#{type_in |> descrizing_fun.()}",
-                else: acc <> ", " <> "#{type_in |> descrizing_fun.()}"
+                do: "#{type_in |> flipped_fun.()}",
+                else: acc <> ", " <> "#{type_in |> flipped_fun.()}"
             end)
 
           type_o = type_out |> descrizing_fun.()
@@ -1019,7 +1030,8 @@ defmodule ElixirTypeMigrator.Emitter do
             # (consistent with how every other unresolvable definition is
             # widened to dynamic()), keeping the :__struct__ tag as the one
             # resolved fact.
-            "dynamic(%{atom() => if_set(term()), :__struct__ => :\"#{strt_atom}\"})"
+            unknown = "%{atom() => if_set(term()), :__struct__ => :\"#{strt_atom}\"}"
+            if pol == :pos, do: unknown, else: "dynamic(#{unknown})"
           else
             # All fields resolved: a struct is a closed map, emit it closed.
             "%{#{fields_descr}, :__struct__ => :\"#{strt_atom}\"}"
@@ -1132,16 +1144,13 @@ defmodule ElixirTypeMigrator.Emitter do
 
         # Right now dynamic is not implemented for @assert_type - 20 March 2026
         {:dynamic, type} ->
-          "dynamic(#{type |> descrizing_fun.()})"
+          if pol == :pos,
+            do: type |> descrizing_fun.(),
+            else: "dynamic(#{type |> descrizing_fun.()})"
 
-        :dynamic ->
-          "dynamic()"
-
-        {:def_not_found, _type} ->
-          "dynamic()"
-
+        # :dynamic, {:def_not_found, _} and anything else unresolved
         _ ->
-          "dynamic()"
+          if pol == :pos, do: "term()", else: "dynamic()"
       end
     end
 
@@ -1154,11 +1163,11 @@ defmodule ElixirTypeMigrator.Emitter do
           inputs
           |> Enum.reduce("", fn input, acc ->
             if acc == "",
-              do: input |> descrizing.(descrizing),
-              else: acc <> ", " <> descrizing.(input, descrizing)
+              do: descrizing.(input, :neg, descrizing),
+              else: acc <> ", " <> descrizing.(input, :neg, descrizing)
           end)
 
-        output_descr = output |> descrizing.(descrizing)
+        output_descr = descrizing.(output, :pos, descrizing)
         body_descr = "(#{inputs_descr} -> #{output_descr})"
 
         new_acc_line_num = acc_line_nums ++ [line_num]
@@ -1168,4 +1177,7 @@ defmodule ElixirTypeMigrator.Emitter do
       end)
     end)
   end
+
+  defp flip(:pos), do: :neg
+  defp flip(:neg), do: :pos
 end

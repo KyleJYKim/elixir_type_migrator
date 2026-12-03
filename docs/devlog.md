@@ -14,4 +14,7 @@
   `ElixirTypeMigrator.migrate/2` runs the whole pipeline; 49 tests pass (1 needs the fork).
 - Found: the fork checks asserted returns with strict `subtype?` (gldubc 3684a541), so a `dynamic()`
   return rejects every body. Unresolved return types (e.g. `String.t()`) give false positives.
-- Next: decide the unresolved-return rule; `mix type.migrate` on `gen_stage` (done criterion 2).
+- Decided (option 1): unresolved types stay `dynamic()` in arguments and become their upper bound in
+  returns (`term()`, or `t` for `dynamic(t)`); function-type arguments flip the position. SPEC §1 updated.
+  The demo's `String.t()` false positive is gone; 53 tests pass.
+- Next: `mix type.migrate` on `gen_stage` (done criterion 2).
