@@ -14,10 +14,19 @@ Status: **pre-alpha** — see [docs/SPEC.md](docs/SPEC.md) for the v1 plan.
 | `lib/translator/` | Translator: TypeSpec AST → Elixir Types (no I/O) | ported |
 | `lib/emitter/` | Emitter: render as `@assert_type_form …` | ported |
 | `lib/checker/` | Checker: compile with the fork, collect warnings | done |
-| `lib/mix/tasks/type.migrate.ex` | `mix type.migrate` | planned |
+| `lib/mix/tasks/type.migrate.ex` | `mix type.migrate` | done |
 | `lib/service/` | Plug + Bandit: `POST /migrate`, `GET /health` | planned |
 | `test/fixtures/` | TypeSpec → Elixir Types cases from `type_migrator/example/` | ported |
 | `deploy/` | Docker, CI, deployment | planned |
+
+## Usage
+
+```sh
+TYPE_MIGRATOR_ELIXIR_BIN=/path/to/elixir/bin mix type.migrate path/to/project
+mix type.migrate path/to/project --translate-only   # no fork needed
+```
+
+See `mix help type.migrate` for the options.
 
 ## Development
 

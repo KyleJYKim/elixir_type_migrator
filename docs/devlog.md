@@ -17,4 +17,12 @@
 - Decided (option 1): unresolved types stay `dynamic()` in arguments and become their upper bound in
   returns (`term()`, or `t` for `dynamic(t)`); function-type arguments flip the position. SPEC §1 updated.
   The demo's `String.t()` false positive is gone; 53 tests pass.
-- Next: `mix type.migrate` on `gen_stage` (done criterion 2).
+- `mix type.migrate`: lists each warning with function, location, contract and message;
+  `--translate-only`, `--write`, `--env`, `--work-dir`. 56 tests pass.
+- Ran it on gen_stage @ 6591314 (25 specs, 2 files): 12 warnings, none a real bug:
+  - 9: body calls an untyped function (GenServer.call), inferred `dynamic()`, which strict
+    return subtyping rejects against any precise return.
+  - 2: the callee `call/3` is specced `:: term` and translated exactly, so wrappers with a
+    narrower spec warn (the BACKLOG `:: term` question).
+  - 1: `ConsumerSupervisor.start_link/2`, two arity-2 specs intersected onto one function,
+    clashing with the default-argument clause of start_link/3: translator artefact.

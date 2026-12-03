@@ -1,0 +1,142 @@
+defmodule Mix.Tasks.Type.Migrate do
+  @shortdoc "Translates a project's TypeSpecs to Elixir Types and checks the code against them"
+
+  @moduledoc """
+  Translates every `@spec` in a project into an Elixir Type and re-checks the
+  project with the `gldubc/elixir` fork, contracts in place. Each type warning
+  is listed with its function, the contract and the value that breaks it.
+
+      mix type.migrate [PROJECT_DIR] [options]
+
+  `PROJECT_DIR` defaults to the current directory. The project's source is
+  never modified unless `--write` is given.
+
+  ## Options
+
+    * `--elixir-bin DIR` - the fork's `bin/` directory
+      (default: `$TYPE_MIGRATOR_ELIXIR_BIN`)
+    * `--work-dir DIR` - where to mirror the project for checking
+      (default: a directory under the system tmp dir, reused between runs)
+    * `--env ENV` - the only `MIX_ENV` to compile in (default: try `dev`, then `prod`)
+    * `--write` - also insert the `@assert_type_form` annotations into the
+      project's files, for review; files that already have any are skipped
+    * `--translate-only` - list the translations without compiling
+  """
+
+  use Mix.Task
+
+  alias ElixirTypeMigrator.Checker
+
+  @switches [
+    elixir_bin: :string,
+    work_dir: :string,
+    env: :string,
+    write: :boolean,
+    translate_only: :boolean
+  ]
+
+  @impl Mix.Task
+  def run(argv) do
+    {opts, args} = OptionParser.parse!(argv, strict: @switches)
+
+    project_dir =
+      case args do
+        [] -> File.cwd!()
+        [dir] -> dir
+        _ -> Mix.raise("Expected at most one PROJECT_DIR, got: #{Enum.join(args, " ")}")
+      end
+      |> Path.expand()
+
+    unless File.regular?(Path.join(project_dir, "mix.exs")) do
+      Mix.raise("No mix.exs in #{project_dir}")
+    end
+
+    Mix.shell().info("Translating specs in #{project_dir} ...")
+    annotations = ElixirTypeMigrator.annotations(project_dir)
+    files = annotations |> Enum.map(& &1.file) |> Enum.uniq() |> length()
+    Mix.shell().info("Translated #{length(annotations)} specs in #{files} files.")
+
+    if opts[:translate_only] do
+      Enum.each(annotations, &print_translation/1)
+    else
+      check(project_dir, annotations, opts)
+    end
+
+    if opts[:write], do: write(project_dir, annotations)
+  end
+
+  defp check(project_dir, annotations, opts) do
+    check_opts =
+      [elixir_bin: opts[:elixir_bin], work_dir: opts[:work_dir]]
+      |> Keyword.reject(fn {_, v} -> is_nil(v) end)
+      |> then(fn o -> if env = opts[:env], do: [{:mix_envs, [env]} | o], else: o end)
+
+    Mix.shell().info("Checking with the fork (the first run also compiles its deps) ...")
+
+    case Checker.check(project_dir, annotations, check_opts) do
+      {:ok, warnings} ->
+        report(warnings, annotations)
+
+      {:error, reason, output} ->
+        if output != "", do: Mix.shell().error(output)
+        Mix.raise("Could not check #{project_dir}: #{reason}")
+    end
+  end
+
+  defp report(warnings, annotations) do
+    contracts = Enum.group_by(annotations, &{&1.module, &1.function})
+
+    warnings =
+      Enum.sort_by(warnings, &{&1.file, &1.line})
+      |> Enum.map(&{&1, Map.get(contracts, {&1.module, &1.function}, [])})
+
+    Enum.each(warnings, &print_warning/1)
+
+    on_contracts = Enum.count(warnings, fn {_, cs} -> cs != [] end)
+
+    Mix.shell().info([
+      "\n",
+      "#{length(warnings)} type warnings",
+      " (#{on_contracts} on functions with a contract, ",
+      "#{length(warnings) - on_contracts} elsewhere)."
+    ])
+  end
+
+  defp print_warning({w, contracts}) do
+    Mix.shell().info([
+      "\n",
+      :bright,
+      "#{w.module}.#{w.function}/#{w.arity}",
+      :reset,
+      "  #{w.file}:#{w.line}"
+    ])
+
+    Enum.each(contracts, fn c ->
+      Mix.shell().info(["  contract: ", :cyan, "@assert_type_form #{c.form}", :reset])
+    end)
+
+    w.message
+    |> String.split("\n")
+    |> Enum.each(&Mix.shell().info("  " <> &1))
+  end
+
+  defp print_translation(a) do
+    Mix.shell().info("#{a.file}:#{a.line}  #{a.module}.#{a.function}  #{a.form}")
+  end
+
+  defp write(project_dir, annotations) do
+    {skip, todo} =
+      annotations
+      |> Enum.group_by(& &1.file)
+      |> Enum.split_with(fn {file, _} ->
+        File.read!(Path.join(project_dir, file)) =~ "@assert_type_form"
+      end)
+
+    Enum.each(skip, fn {file, _} ->
+      Mix.shell().info("Skipped #{file}: it already has @assert_type_form annotations.")
+    end)
+
+    Checker.annotate(project_dir, Enum.flat_map(todo, &elem(&1, 1)))
+    Mix.shell().info("Wrote annotations into #{length(todo)} files under #{project_dir}.")
+  end
+end
