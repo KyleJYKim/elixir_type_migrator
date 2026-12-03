@@ -26,3 +26,6 @@
     narrower spec warn (the BACKLOG `:: term` question).
   - 1: `ConsumerSupervisor.start_link/2`, two arity-2 specs intersected onto one function,
     clashing with the default-argument clause of start_link/3: translator artefact.
+- Report now separates "unchecked bodies" (return mismatch, inferred return exactly `dynamic()`)
+  from findings. gen_stage: 3 findings (2 `:: term`, 1 start_link artefact), 9 unchecked bodies.
+  57 tests pass.

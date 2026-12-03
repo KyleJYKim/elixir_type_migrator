@@ -29,8 +29,18 @@ defmodule ElixirTypeMigrator.Checker do
           module: String.t(),
           function: String.t(),
           arity: non_neg_integer(),
-          message: String.t()
+          message: String.t(),
+          kind: kind()
         }
+
+  @typedoc """
+  `:unchecked_body` marks a return mismatch where the body's inferred type is
+  exactly `dynamic()` (e.g. a `GenServer.call` wrapper): the fork checks
+  asserted returns with strict subtyping, which `dynamic()` never satisfies, so
+  the warning says the body is untyped, not that it breaks its contract.
+  Everything else is a `:finding`.
+  """
+  @type kind :: :finding | :unchecked_body
 
   @prefix "@assert_type_form "
 
@@ -275,12 +285,26 @@ defmodule ElixirTypeMigrator.Checker do
           module: module,
           function: function,
           arity: String.to_integer(arity),
-          message: message
+          message: message,
+          kind: kind(message)
         }
       ]
     else
       _ -> []
     end
+  end
+
+  defp kind(message) do
+    inferred =
+      Regex.run(
+        ~r/the inferred return type is:\s*\n(.*?)\n\s*but @assert_type expects:/s,
+        message, capture: :all_but_first)
+
+    if String.starts_with?(message, "asserted return type does not match") and
+         match?([type] when is_binary(type), inferred) and
+         String.trim(hd(inferred)) == "dynamic()",
+       do: :unchecked_body,
+       else: :finding
   end
 
   defp dedent(text) do
