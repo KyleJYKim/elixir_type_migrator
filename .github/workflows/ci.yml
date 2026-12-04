@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  OTP_VERSION: "28.1"
+  ELIXIR_VERSION: "1.20.5"
+  # Keep in step with the Dockerfile's FORK_SHA.
+  FORK_SHA: 3684a541ed2ce9f83cd74fd46a7bae69081f017b
+
+jobs:
+  test:
+    name: Test (translator on stock Elixir, checker on the fork)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+
+      - name: Cache the fork build
+        id: fork-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/fork
+          key: fork-${{ env.FORK_SHA }}-otp${{ env.OTP_VERSION }}-${{ hashFiles('deploy/patches/*.patch') }}
+
+      - name: Build the fork
+        if: steps.fork-cache.outputs.cache-hit != 'true'
+        run: |
+          git init -q ~/fork && cd ~/fork
+          git remote add origin https://github.com/gldubc/elixir.git
+          git fetch -q --depth 1 origin "$FORK_SHA"
+          git checkout -q FETCH_HEAD
+          for p in "$GITHUB_WORKSPACE"/deploy/patches/*.patch; do git apply "$p"; done
+          make compile
+
+      - name: Cache deps and _build
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ env.OTP_VERSION }}-${{ env.ELIXIR_VERSION }}-${{ hashFiles('mix.lock') }}
+
+      - run: mix deps.get
+      - run: mix format --check-formatted
+      - run: mix compile
+      - name: mix test (including :fork tests)
+        run: mix test
+        env:
+          TYPE_MIGRATOR_ELIXIR_BIN: ~/fork/bin
+
+  docker:
+    name: Docker image and service smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: elixir_type_migrator:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start the service
+        run: |
+          docker run -d --name svc -p 4000:4000 elixir_type_migrator:ci
+          for i in $(seq 1 30); do curl -fsS localhost:4000/health && exit 0; sleep 1; done
+          docker logs svc; exit 1
+
+      - name: POST /migrate returns the SPEC contract
+        run: |
+          out=$(curl -fsS -X POST localhost:4000/migrate -H 'content-type: application/json' \
+            -d '{"items":[{"id":"Mod.fun/2","spec":"@spec fun(integer, Keyword.t()) :: term"}]}')
+          echo "$out"
+          echo "$out" | jq -e '.items[0].translation == "@assert_type_form (integer(), dynamic() -> term())"
+            and .items[0].unresolved == ["Keyword.t()"]'
+
+      - name: mix type.migrate runs in the image
+        run: |
+          docker run --rm -v "$PWD/test/fixtures/projects/demo:/project:ro" elixir_type_migrator:ci \
+            mix type.migrate /project | tee out.txt
+          grep -q "1 findings, 1 unchecked bodies." out.txt

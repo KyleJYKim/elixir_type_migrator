@@ -1,0 +1,11 @@
+_build
+deps
+tmp
+.git
+.github
+.claude
+.elixir_ls
+test
+docs
+*.md
+!README.md

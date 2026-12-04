@@ -1,0 +1,140 @@
+defmodule ElixirTypeMigrator.CheckerTest do
+  use ExUnit.Case, async: true
+  alias ElixirTypeMigrator.Checker
+
+  describe "insert/2" do
+    test "puts each form above its spec, indented, and maps lines back" do
+      source = """
+      defmodule A do
+        @spec f(integer()) :: integer()
+        def f(x), do: x
+
+        @spec g() :: :ok
+        def g, do: :ok
+      end\
+      """
+
+      {annotated, line_map} =
+        Checker.insert(source, [
+          %{line: 2, form: "(integer() -> integer())"},
+          %{line: 5, form: "(-> :ok)"}
+        ])
+
+      assert annotated == """
+             defmodule A do
+               @assert_type_form (integer() -> integer())
+               @spec f(integer()) :: integer()
+               def f(x), do: x
+
+               @assert_type_form (-> :ok)
+               @spec g() :: :ok
+               def g, do: :ok
+             end\
+             """
+
+      # annotated line => original line
+      assert line_map == %{1 => 1, 2 => 2, 3 => 2, 4 => 3, 5 => 4, 6 => 5, 7 => 5, 8 => 6, 9 => 7}
+    end
+  end
+
+  describe "parse_warnings/1" do
+    @output """
+    Compiling 1 file (.ex)
+        warning: variable "y" is unused (if the variable is not meant to be used, prefix it with an underscore)
+        │
+      3 │   def f(y), do: :ok
+        │         ~
+        │
+        └─ lib/demo.ex:3:9: Demo.f/1
+
+        warning: asserted return type does not match the function body:
+
+            :error
+
+        the inferred return type is:
+
+            :error
+
+        but @assert_type expects:
+
+            :ok
+
+        type warning found at:
+        │
+     14 │   def ok(_), do: :error
+        │       ~
+        │
+        └─ lib/demo.ex:14:7: Demo.ok/1
+
+    warning: incompatible types given to Kernel.+/2:
+
+        x + 1
+
+    type warning found at:
+    │
+    20 │   def inc!(x), do: x + 1
+    │
+    └─ (demo 0.1.0) lib/demo/sub.ex:20: Demo.Sub.inc!/1
+
+    Generated demo app
+    """
+
+    test "keeps only type warnings, with their location" do
+      assert [ok, inc] = Checker.parse_warnings(@output)
+
+      assert %{file: "lib/demo.ex", line: 14, module: "Demo", function: "ok", arity: 1} = ok
+      assert ok.kind == :finding
+
+      assert ok.message == """
+             asserted return type does not match the function body:
+
+                 :error
+
+             the inferred return type is:
+
+                 :error
+
+             but @assert_type expects:
+
+                 :ok\
+             """
+
+      assert %{file: "lib/demo/sub.ex", line: 20, module: "Demo.Sub", function: "inc!"} = inc
+      assert inc.kind == :finding
+    end
+
+    test "marks a return mismatch with an inferred dynamic() body as :unchecked_body" do
+      output = """
+          warning: asserted return type does not match the function body:
+
+              call(stage, :demand)
+
+          the inferred return type is:
+
+              dynamic()
+
+          but @assert_type expects:
+
+              :forward or :accumulate
+
+          type warning found at:
+          │
+       12 │   def demand(stage), do: call(stage, :demand)
+          │       ~
+          │
+          └─ lib/gen_stage.ex:12:7: GenStage.demand/1
+      """
+
+      assert [%{kind: :unchecked_body}] = Checker.parse_warnings(output)
+
+      # A narrower dynamic(...) still says something about the body: a finding.
+      narrower = String.replace(output, "    dynamic()\n", "    dynamic(:error)\n")
+      assert [%{kind: :finding}] = Checker.parse_warnings(narrower)
+    end
+  end
+
+  test "check/3 reports a missing fork without compiling" do
+    assert {:error, "no mix in " <> _, ""} =
+             Checker.check("test/fixtures/projects/demo", [], elixir_bin: "/nonexistent")
+  end
+end

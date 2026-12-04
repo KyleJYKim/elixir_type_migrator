@@ -1,0 +1,333 @@
+defmodule ElixirTypeMigrator.Checker do
+  @moduledoc """
+  Checker layer: re-checks a project with its contracts in place.
+
+  The project is mirrored into a work directory (its source is never
+  modified), each annotation is inserted as `@assert_type_form …` above the
+  `@spec` it translates, and the copy is compiled with the pinned
+  `gldubc/elixir` fork. The type warnings it prints are parsed and their
+  locations mapped back to the original files.
+
+  The work directory keeps its `_build` between runs, so dependencies are
+  compiled with the fork only once.
+  """
+
+  require Logger
+
+  @typedoc "A translated contract to insert above the `@spec` at `line` of `file`."
+  @type annotation :: %{
+          required(:file) => Path.t(),
+          required(:line) => pos_integer(),
+          required(:form) => String.t(),
+          optional(atom()) => term()
+        }
+
+  @typedoc "One type warning, located in the original (unannotated) source."
+  @type warning :: %{
+          file: Path.t(),
+          line: pos_integer(),
+          module: String.t(),
+          function: String.t(),
+          arity: non_neg_integer(),
+          message: String.t(),
+          kind: kind()
+        }
+
+  @typedoc """
+  `:unchecked_body` marks a return mismatch where the body's inferred type is
+  exactly `dynamic()` (e.g. a `GenServer.call` wrapper): the fork checks
+  asserted returns with strict subtyping, which `dynamic()` never satisfies, so
+  the warning says the body is untyped, not that it breaks its contract.
+  Everything else is a `:finding`.
+  """
+  @type kind :: :finding | :unchecked_body
+
+  @prefix "@assert_type_form "
+
+  @doc """
+  Checks `project_dir` with `annotations` (file paths relative to the project).
+
+  Options:
+    * `:elixir_bin` - the fork's `bin/` directory (default: `$TYPE_MIGRATOR_ELIXIR_BIN`)
+    * `:work_dir` - where to mirror the project (default: under the system tmp dir)
+    * `:mix_envs` - environments to try in order (default `["dev", "prod"]`); the
+      next is tried when a compile fails, as dev/test-only deps often do not
+      build with the fork
+  """
+  @spec check(Path.t(), [annotation()], keyword()) ::
+          {:ok, [warning()]} | {:error, String.t(), String.t()}
+  def check(project_dir, annotations, opts \\ []) do
+    project_dir = Path.expand(project_dir)
+
+    with {:ok, elixir_bin} <- elixir_bin(opts),
+         work_dir = Keyword.get_lazy(opts, :work_dir, fn -> default_work_dir(project_dir) end),
+         :ok <- mirror(project_dir, work_dir) do
+      line_maps = annotate(work_dir, annotations)
+      envs = Keyword.get(opts, :mix_envs, ["dev", "prod"])
+
+      case compile(work_dir, elixir_bin, envs) do
+        {:ok, output} -> {:ok, output |> parse_warnings() |> Enum.map(&unmap(&1, line_maps))}
+        {:error, reason, output} -> {:error, reason, output}
+      end
+    else
+      {:error, reason} -> {:error, reason, ""}
+    end
+  end
+
+  ## Annotating
+
+  @doc """
+  Inserts the annotations into the files under `root`. Returns, per file, a
+  map from annotated line numbers back to the original ones.
+  """
+  @spec annotate(Path.t(), [annotation()]) :: %{Path.t() => %{pos_integer() => pos_integer()}}
+  def annotate(root, annotations) do
+    annotations
+    |> Enum.group_by(& &1.file)
+    |> Map.new(fn {file, anns} ->
+      path = Path.join(root, file)
+      {source, line_map} = insert(File.read!(path), anns)
+      File.write!(path, source)
+      {file, line_map}
+    end)
+  end
+
+  @doc false
+  # Returns the annotated source and a map from its line numbers to the original ones.
+  def insert(source, annotations) do
+    by_line = Map.new(annotations, &{&1.line, &1.form})
+
+    {lines, line_map, _} =
+      source
+      |> String.split("\n")
+      |> Enum.with_index(1)
+      |> Enum.reduce({[], %{}, 0}, fn {line, orig}, {acc, map, shift} ->
+        case by_line do
+          %{^orig => form} ->
+            indent = line |> String.split(~r/\S/, parts: 2) |> hd()
+            ann = indent <> @prefix <> String.replace(form, "\n", " ")
+            # The annotation line maps to the spec it translates.
+            map = map |> Map.put(orig + shift, orig) |> Map.put(orig + shift + 1, orig)
+            {[line, ann | acc], map, shift + 1}
+
+          _ ->
+            {[line | acc], Map.put(map, orig + shift, orig), shift}
+        end
+      end)
+
+    {lines |> Enum.reverse() |> Enum.join("\n"), line_map}
+  end
+
+  # Maps the warning's location, and every `file:line` the message cites,
+  # from the annotated copy back to the original source.
+  defp unmap(warning, line_maps) do
+    line = remap(line_maps, warning.file, warning.line)
+
+    message =
+      Enum.reduce(line_maps, warning.message, fn {file, map}, message ->
+        Regex.replace(~r/(?<=^|\s)#{Regex.escape(file)}:(\d+)/, message, fn _, n ->
+          "#{file}:#{Map.get(map, String.to_integer(n), n)}"
+        end)
+      end)
+
+    %{warning | line: line, message: message}
+  end
+
+  defp remap(line_maps, file, line) do
+    line_maps |> Map.get(file, %{}) |> Map.get(line, line)
+  end
+
+  ## Compiling
+
+  defp compile(work_dir, elixir_bin, envs) do
+    Enum.reduce_while(envs, {:error, "no MIX_ENV to try", ""}, fn env, _acc ->
+      case compile_in(work_dir, elixir_bin, env) do
+        {:ok, output} ->
+          {:halt, {:ok, output}}
+
+        {:error, reason, output} = error ->
+          Logger.debug("Compile failed in MIX_ENV=#{env}: #{reason}\n#{output}")
+          {:cont, error}
+      end
+    end)
+  end
+
+  defp compile_in(work_dir, elixir_bin, env) do
+    with {:ok, _} <- mix(["deps.get"], work_dir, elixir_bin, env, "mix deps.get") do
+      # --force recompiles the project's own modules, where the annotations live,
+      # so the checker re-emits its warnings even when _build is up to date.
+      mix(["compile", "--force"], work_dir, elixir_bin, env, "mix compile")
+    end
+  end
+
+  defp mix(args, work_dir, elixir_bin, env, label) do
+    {output, status} =
+      System.cmd(Path.join(elixir_bin, "mix"), args,
+        cd: work_dir,
+        env: env_vars(elixir_bin, env),
+        stderr_to_stdout: true
+      )
+
+    cond do
+      status != 0 -> {:error, "#{label} exited with status #{status} (MIX_ENV=#{env})", output}
+      output =~ ~r/\*\* \(\w*Error\)/ -> {:error, "#{label} raised (MIX_ENV=#{env})", output}
+      true -> {:ok, output}
+    end
+  end
+
+  defp env_vars(elixir_bin, env) do
+    path = {"PATH", elixir_bin <> ":" <> System.get_env("PATH", "")}
+    vars = [{"MIX_ENV", env}, path]
+
+    # A project's .tool-versions may pin an OTP that is not installed, which makes
+    # asdf's `erl` shim fail; the fork only needs the OTP it was built with.
+    case System.get_env("ASDF_ERLANG_VERSION") || asdf_erlang_version() do
+      nil -> vars
+      version -> [{"ASDF_ERLANG_VERSION", version} | vars]
+    end
+  end
+
+  defp asdf_erlang_version do
+    case File.ls(Path.expand("~/.asdf/installs/erlang")) do
+      {:ok, [_ | _] = versions} -> Enum.max_by(versions, &version_key/1)
+      _ -> nil
+    end
+  end
+
+  defp version_key(version) do
+    version
+    |> String.split(".")
+    |> Enum.map(fn part ->
+      case Integer.parse(part) do
+        {n, _} -> n
+        :error -> -1
+      end
+    end)
+  end
+
+  ## Work directory
+
+  defp elixir_bin(opts) do
+    case Keyword.get(opts, :elixir_bin) || System.get_env("TYPE_MIGRATOR_ELIXIR_BIN") do
+      nil ->
+        {:error, "no fork given: pass :elixir_bin or set TYPE_MIGRATOR_ELIXIR_BIN"}
+
+      bin ->
+        bin = Path.expand(bin)
+
+        if File.exists?(Path.join(bin, "mix")),
+          do: {:ok, bin},
+          else: {:error, "no mix in #{bin}"}
+    end
+  end
+
+  defp default_work_dir(project_dir) do
+    hash = project_dir |> :erlang.phash2() |> Integer.to_string(16)
+
+    Path.join([
+      System.tmp_dir!(),
+      "elixir_type_migrator",
+      Path.basename(project_dir) <> "-" <> hash
+    ])
+  end
+
+  # rsync keeps the work dir's _build (excluded paths survive --delete) and
+  # refreshes the sources, so earlier annotations are always replaced.
+  defp mirror(project_dir, work_dir) do
+    File.mkdir_p!(work_dir)
+
+    args =
+      ~w(-a --delete --exclude /_build --exclude /.git --exclude /.elixir_ls) ++
+        [project_dir <> "/", work_dir <> "/"]
+
+    case System.cmd("rsync", args, stderr_to_stdout: true) do
+      {_, 0} -> :ok
+      {output, status} -> {:error, "rsync exited with status #{status}: #{output}"}
+    end
+  rescue
+    e in ErlangError -> {:error, "rsync not available: #{Exception.message(e)}"}
+  end
+
+  ## Warnings
+
+  @doc """
+  Parses the type warnings out of compiler output. Other compiler warnings
+  (deprecations, unused variables, …) are dropped.
+  """
+  @spec parse_warnings(String.t()) :: [warning()]
+  def parse_warnings(output) do
+    output
+    # The compiler indents most warning headers, so allow leading whitespace.
+    |> String.split(~r/\n(?=[ \t]*warning:)/)
+    |> Enum.flat_map(&parse_warning/1)
+  end
+
+  # `file:line:col: Mod.fun/arity`; the column is optional and the file may carry
+  # an "(app version) " prefix for dependency code. The file capture is lazy so it
+  # never swallows the line number.
+  @location ~r/└─\s+(?:\([^)]*\)\s+)?(.+?):(\d+)(?::\d+)?:\s+([\w.]+)\.([^.\/\s]+)\/(\d+)/
+
+  defp parse_warning(block) do
+    with true <- String.contains?(block, "type warning found at:"),
+         [_, file, line, module, function, arity] <- Regex.run(@location, block) do
+      message =
+        block
+        |> String.split("type warning found at:")
+        |> hd()
+        |> String.trim()
+        |> String.replace(~r/^warning:\s*/, "")
+        |> dedent()
+
+      [
+        %{
+          file: file,
+          line: String.to_integer(line),
+          module: module,
+          function: function,
+          arity: String.to_integer(arity),
+          message: message,
+          kind: kind(message)
+        }
+      ]
+    else
+      _ -> []
+    end
+  end
+
+  defp kind(message) do
+    inferred =
+      Regex.run(
+        ~r/the inferred return type is:\s*\n(.*?)\n\s*but @assert_type expects:/s,
+        message,
+        capture: :all_but_first
+      )
+
+    if String.starts_with?(message, "asserted return type does not match") and
+         match?([type] when is_binary(type), inferred) and
+         String.trim(hd(inferred)) == "dynamic()",
+       do: :unchecked_body,
+       else: :finding
+  end
+
+  defp dedent(text) do
+    lines = String.split(text, "\n")
+
+    indent =
+      lines
+      |> Enum.drop(1)
+      |> Enum.reject(&(String.trim(&1) == ""))
+      |> Enum.map(fn line -> byte_size(line) - byte_size(String.trim_leading(line)) end)
+      |> Enum.min(fn -> 0 end)
+
+    [first | rest] = lines
+
+    Enum.map_join([first | Enum.map(rest, &trim_indent(&1, indent))], "\n", & &1)
+  end
+
+  defp trim_indent(line, n) do
+    case line do
+      <<pad::binary-size(^n), rest::binary>> -> if String.trim(pad) == "", do: rest, else: line
+      _ -> String.trim_leading(line)
+    end
+  end
+end
