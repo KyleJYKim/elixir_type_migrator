@@ -1,0 +1,16 @@
+Fix arity of type_fun in map_update/5 :term clause (fork commit 6c6ab0e).
+Applied on top of gldubc/elixir 3684a541e; see BACKLOG "Upstream the arity fix".
+
+diff --git a/lib/elixir/lib/module/types/descr.ex b/lib/elixir/lib/module/types/descr.ex
+index d122cb30a..1e7bab1b7 100644
+--- a/lib/elixir/lib/module/types/descr.ex
++++ b/lib/elixir/lib/module/types/descr.ex
+@@ -3906,7 +3906,7 @@ defp map_to_list_static(bdd, dnf, fun) do
+   def map_update(descr, key_descr, type, return_type? \\ true, force? \\ false)
+ 
+   def map_update(descr, key_descr, :term, return_type?, force?),
+-    do: map_update_unchecked(descr, key_descr, fn _ -> :term end, return_type?, force?)
++    do: map_update_unchecked(descr, key_descr, fn _, _ -> :term end, return_type?, force?)
+ 
+   def map_update(descr, key_descr, type, return_type?, force?) do
+     case type do

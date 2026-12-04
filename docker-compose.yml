@@ -1,0 +1,7 @@
+services:
+  migrate:
+    build: .
+    image: elixir_type_migrator
+    ports:
+      - "4000:4000"
+    restart: unless-stopped

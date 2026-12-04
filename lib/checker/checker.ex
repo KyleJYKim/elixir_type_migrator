@@ -298,7 +298,9 @@ defmodule ElixirTypeMigrator.Checker do
     inferred =
       Regex.run(
         ~r/the inferred return type is:\s*\n(.*?)\n\s*but @assert_type expects:/s,
-        message, capture: :all_but_first)
+        message,
+        capture: :all_but_first
+      )
 
     if String.starts_with?(message, "asserted return type does not match") and
          match?([type] when is_binary(type), inferred) and

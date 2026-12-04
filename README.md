@@ -1,5 +1,7 @@
 # elixir_type_migrator
 
+[![CI](https://github.com/KyleJYKim/elixir_type_migrator/actions/workflows/ci.yml/badge.svg)](https://github.com/KyleJYKim/elixir_type_migrator/actions/workflows/ci.yml)
+
 Suggests set-theoretic type signatures for Elixir functions with a fine-tuned code model,
 then verifies each suggestion with the Elixir type checker. Built on my M.Sc. thesis with [type_migrator](https://github.com/KyleJYKim/type_migrator) and [type_migrator_with_llm](https://github.com/KyleJYKim/type_migrator_with_llm) repos.
 
@@ -15,9 +17,9 @@ Status: **pre-alpha** — see [docs/SPEC.md](docs/SPEC.md) for the v1 plan.
 | `lib/emitter/` | Emitter: render as `@assert_type_form …` | ported |
 | `lib/checker/` | Checker: compile with the fork, collect warnings | done |
 | `lib/mix/tasks/type.migrate.ex` | `mix type.migrate` | done |
-| `lib/service/` | Plug + Bandit: `POST /migrate`, `GET /health` | planned |
+| `lib/service/` | Plug + Bandit: `POST /migrate`, `GET /health` | done |
 | `test/fixtures/` | TypeSpec → Elixir Types cases from `type_migrator/example/` | ported |
-| `deploy/` | Docker, CI, deployment | planned |
+| `Dockerfile`, `deploy/` | Image with the pinned fork (+ `deploy/patches/`); CI in `.github/workflows/` | done; deployment planned |
 
 ## Usage
 
@@ -27,6 +29,18 @@ mix type.migrate path/to/project --translate-only   # no fork needed
 ```
 
 See `mix help type.migrate` for the options.
+
+### Docker
+
+The image contains the pinned fork, so it runs both the service and the checker:
+
+```sh
+docker compose up                       # service on :4000
+curl -X POST localhost:4000/migrate -H 'content-type: application/json' \
+  -d '{"items":[{"id":"Mod.fun/2","spec":"@spec fun(integer, Keyword.t()) :: term"}]}'
+
+docker run --rm -v "$PWD:/project:ro" elixir_type_migrator mix type.migrate /project
+```
 
 ## Development
 

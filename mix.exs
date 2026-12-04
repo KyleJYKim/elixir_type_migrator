@@ -13,10 +13,14 @@ defmodule ElixirTypeMigrator.MixProject do
   end
 
   def application do
-    [extra_applications: [:logger]]
+    [extra_applications: [:logger], mod: {ElixirTypeMigrator.Application, []}]
   end
 
   defp deps do
-    []
+    [
+      {:plug, "~> 1.16"},
+      {:bandit, "~> 1.5"},
+      {:jason, "~> 1.4"}
+    ]
   end
 end
