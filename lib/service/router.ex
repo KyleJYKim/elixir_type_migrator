@@ -7,7 +7,7 @@ defmodule ElixirTypeMigrator.Service.Router do
       {"items": [{"id": "Mod.fun/2", "spec": "@spec fun(integer, Keyword.t()) :: term"}]}
 
       200
-      {"translator_version": "0.1.0", "items": [{"id": "Mod.fun/2",
+      {"translator_version": "1.0.0", "items": [{"id": "Mod.fun/2",
         "translation": "@assert_type_form (integer(), dynamic() -> term())",
         "unresolved": ["Keyword.t()"], "latency_ms": 4}]}
 

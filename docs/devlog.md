@@ -44,3 +44,10 @@
 - Settled: multi-clause specs → one intersection annotation is the intended translation, so the
   start_link/2 finding is not a translator bug. Standard types (`String.t()`, …) stay unresolved in
   v1; resolving them needs cached stdlib data, which v3's `.beam` reading replaces.
+- Docker image verified locally (health, /migrate, type.migrate on the demo); CI green on first
+  push. PR #1 (v1 port) merged.
+
+## 2026-12-06 (Sun)
+- Atom safety for `/migrate` (PR #2): unknown names parse as a bounded placeholder pool and are
+  restored in the output; 503 above 90% of the atom table. Rate limiting is still open.
+- Tagged **v1.0.0**. 70 tests pass (68 without the fork).
