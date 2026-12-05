@@ -81,3 +81,25 @@ defmodule ElixirTypeMigrator.ServiceTest do
     assert Jason.decode!(body) == %{"error" => "request body is not valid JSON"}
   end
 end
+
+defmodule ElixirTypeMigrator.ServiceAtomCeilingTest do
+  # Changes application env, so not async.
+  use ExUnit.Case, async: false
+  import Plug.Test
+  import Plug.Conn
+
+  alias ElixirTypeMigrator.Service.Router
+
+  test "POST /migrate answers 503 when the atom table is nearly full" do
+    Application.put_env(:elixir_type_migrator, :atom_ceiling, 0.0)
+    on_exit(fn -> Application.delete_env(:elixir_type_migrator, :atom_ceiling) end)
+
+    conn =
+      conn(:post, "/migrate", Jason.encode!(%{items: [%{id: "f", spec: "@spec f() :: :ok"}]}))
+      |> put_req_header("content-type", "application/json")
+      |> Router.call(Router.init([]))
+
+    assert conn.status == 503
+    assert Jason.decode!(conn.resp_body) == %{"error" => "service temporarily unavailable"}
+  end
+end

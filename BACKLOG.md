@@ -12,7 +12,6 @@ Ideas parked until v1.0 is deployed (scope stays fixed until then).
 - **Ask Guillaume Duboc** (same email as the `:: term` question): should an asserted return accept
   a body inferred as `dynamic()`? Under strict subtyping 9 of 12 gen_stage warnings are
   "unchecked bodies" (`GenServer.call` wrappers).
-- **Before the public demo (20 Dec):** `POST /migrate` parses user input with
-  `Code.string_to_quoted/2`, which creates atoms; the atom table is never collected. Request
-  limits (50 items, 4 KB per spec) slow but do not stop exhaustion: add rate limiting or
-  `:static_atoms_encoder`.
+- **Before the public demo (20 Dec):** per-IP rate limiting for `POST /migrate`. (Atom
+  exhaustion is handled: unknown names parse as a bounded pool of placeholders, and the
+  service answers 503 above 90% of the atom table.)

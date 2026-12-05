@@ -12,7 +12,8 @@ defmodule ElixirTypeMigrator.Service.Router do
         "unresolved": ["Keyword.t()"], "latency_ms": 4}]}
 
   An item that cannot be translated carries `"error"` instead of `"translation"`.
-  A malformed request gets 400 with `{"error": ...}`.
+  A malformed request gets 400 with `{"error": ...}`. When the VM's atom table
+  is nearly full, `/migrate` answers 503 rather than risk the node.
   """
 
   use Plug.Router
@@ -22,6 +23,10 @@ defmodule ElixirTypeMigrator.Service.Router do
   @max_items 50
   @max_spec_bytes 4_000
   @item_timeout_ms 2_000
+  # Fraction of the atom table above which /migrate refuses work (app env
+  # :atom_ceiling). Atoms are never collected and a full table kills the VM;
+  # translate_spec bounds the atoms it creates, this is the backstop.
+  @atom_ceiling 0.9
 
   plug(Plug.Logger)
   plug(:match)
@@ -33,6 +38,25 @@ defmodule ElixirTypeMigrator.Service.Router do
   end
 
   post "/migrate" do
+    cond do
+      atoms_nearly_full?() ->
+        send_json(conn, 503, %{error: "service temporarily unavailable"})
+
+      true ->
+        migrate_items(conn)
+    end
+  end
+
+  match _ do
+    send_json(conn, 404, %{error: "not found"})
+  end
+
+  defp atoms_nearly_full? do
+    ceiling = Application.get_env(:elixir_type_migrator, :atom_ceiling, @atom_ceiling)
+    :erlang.system_info(:atom_count) > ceiling * :erlang.system_info(:atom_limit)
+  end
+
+  defp migrate_items(conn) do
     case validate(conn.body_params) do
       {:ok, items} ->
         send_json(conn, 200, %{translator_version: version(), items: Enum.map(items, &migrate/1)})
@@ -40,10 +64,6 @@ defmodule ElixirTypeMigrator.Service.Router do
       {:error, reason} ->
         send_json(conn, 400, %{error: reason})
     end
-  end
-
-  match _ do
-    send_json(conn, 404, %{error: "not found"})
   end
 
   defp validate(%{"items" => items}) when is_list(items) do

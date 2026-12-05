@@ -58,6 +58,9 @@ defmodule ElixirTypeMigrator do
   end
 
   @input_module "ElixirTypeMigrator.Input"
+  @names_key {__MODULE__, :names}
+  @max_new_names 256
+  @placeholder ~r/_?[Ee]tm(\d+)q/
 
   @doc """
   Translates the `@spec`s of one function given as source text, e.g.
@@ -66,21 +69,32 @@ defmodule ElixirTypeMigrator do
   Returns the `@assert_type_form` and the type references the input does not
   define; those are unchecked (`dynamic()` in arguments, their upper bound in
   returns). The text is only parsed, never evaluated.
+
+  Safe for untrusted input: names the VM does not already know are parsed as
+  placeholders from a fixed pool (see `@max_new_names`) and restored in the
+  output, so the input does not grow the atom table, which is never collected.
   """
   @spec translate_spec(String.t()) ::
           {:ok, %{translation: String.t(), unresolved: [String.t()]}} | {:error, String.t()}
   def translate_spec(text) when is_binary(text) do
-    with {:ok, body} <- parse_input(text),
-         ast =
-           {:defmodule, [line: 1],
-            [{:__aliases__, [line: 1], [:ElixirTypeMigrator, :Input]}, [do: body]]},
-         {:ok, form} <- single_form(ast) do
-      {:ok, %{translation: "@assert_type_form " <> form, unresolved: unresolved(body)}}
-    end
+    Process.put(@names_key, %{})
+
+    result =
+      with {:ok, body} <- parse_input(text),
+           ast =
+             {:defmodule, [line: 1],
+              [{:__aliases__, [line: 1], [:ElixirTypeMigrator, :Input]}, [do: body]]},
+           {:ok, form} <- single_form(ast) do
+        {:ok, %{translation: "@assert_type_form " <> form, unresolved: unresolved(body)}}
+      end
+
+    restore(result, Process.delete(@names_key))
   end
 
   defp parse_input(text) do
-    case Code.string_to_quoted(text, columns: false) do
+    opts = [columns: false, existing_atoms_only: true, static_atoms_encoder: &encode_atom/2]
+
+    case Code.string_to_quoted(text, opts) do
       {:ok, ast} ->
         {:ok, ast}
 
@@ -91,6 +105,82 @@ defmodule ElixirTypeMigrator do
 
   defp format_error({prefix, suffix}), do: "#{prefix}#{suffix}"
   defp format_error(message), do: to_string(message)
+
+  ## Placeholder names
+  #
+  # Each name the VM does not know becomes `etm<i>q` (`Etm<i>q` for aliases,
+  # `_etm<i>q` for underscored names), i < @max_new_names, so the input can
+  # create at most 3 * @max_new_names atoms in total. The translator derives a
+  # few atoms from names (struct names, renamed guard variables); the service
+  # also refuses requests when the atom table is nearly full.
+
+  defp encode_atom(token, _meta) do
+    names = Process.get(@names_key, %{})
+
+    case existing_atom(token) do
+      {:ok, atom} ->
+        {:ok, atom}
+
+      :error ->
+        case names do
+          %{^token => {atom, _i}} ->
+            {:ok, atom}
+
+          _ when map_size(names) >= @max_new_names ->
+            {:error, "too many distinct names (at most #{@max_new_names}): "}
+
+          _ ->
+            i = map_size(names)
+            atom = placeholder(token, i)
+            Process.put(@names_key, Map.put(names, token, {atom, i}))
+            {:ok, atom}
+        end
+    end
+  end
+
+  # A token that looks like a placeholder always gets its own placeholder, so
+  # restoring never confuses it with another name.
+  defp existing_atom(token) do
+    if Regex.match?(@placeholder, token),
+      do: :error,
+      else: {:ok, String.to_existing_atom(token)}
+  rescue
+    ArgumentError -> :error
+  end
+
+  defp placeholder(token, i) do
+    case token do
+      <<c, _::binary>> when c in ?A..?Z -> :"Etm#{i}q"
+      "_" <> _ -> :"_etm#{i}q"
+      _ -> :"etm#{i}q"
+    end
+  end
+
+  defp restore(result, names) when names == %{}, do: result
+
+  defp restore(result, names) do
+    by_index = Map.new(names, fn {token, {_atom, i}} -> {Integer.to_string(i), token} end)
+
+    fix = fn string ->
+      Regex.replace(@placeholder, string, fn match, i ->
+        case by_index do
+          %{^i => token} ->
+            if Regex.match?(~r/^[\w?!]+$/u, token), do: token, else: inspect(token)
+
+          _ ->
+            match
+        end
+      end)
+    end
+
+    case result do
+      {:ok, %{translation: t, unresolved: u}} ->
+        {:ok, %{translation: fix.(t), unresolved: Enum.map(u, fix)}}
+
+      {:error, message} ->
+        {:error, fix.(message)}
+    end
+  end
 
   defp single_form(ast) do
     types = TypeTranslator.process([ast])
