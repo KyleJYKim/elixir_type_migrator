@@ -12,7 +12,8 @@ defmodule ElixirTypeMigrator.Service.Router do
         "unresolved": ["Keyword.t()"], "latency_ms": 4}]}
 
   An item that cannot be translated carries `"error"` instead of `"translation"`.
-  A malformed request gets 400 with `{"error": ...}`. When the VM's atom table
+  A malformed request gets 400 with `{"error": ...}`; a client over the rate
+  limit gets 429 (see `ElixirTypeMigrator.Service.RateLimiter`). When the VM's atom table
   is nearly full, `/migrate` answers 503 rather than risk the node.
   """
 
@@ -29,6 +30,8 @@ defmodule ElixirTypeMigrator.Service.Router do
   @atom_ceiling 0.9
 
   plug(Plug.Logger)
+  # Before body parsing, so a limited client costs no JSON decoding.
+  plug(ElixirTypeMigrator.Service.RateLimiter)
   plug(:match)
   plug(Plug.Parsers, parsers: [:json], json_decoder: Jason, length: 256_000)
   plug(:dispatch)

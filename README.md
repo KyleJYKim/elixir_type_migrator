@@ -42,6 +42,15 @@ curl -X POST localhost:4000/migrate -H 'content-type: application/json' \
 docker run --rm -v "$PWD:/project:ro" elixir_type_migrator mix type.migrate /project
 ```
 
+`POST /migrate` allows 30 requests per minute per client; over that it answers 429 with
+`retry-after`. Service settings (environment variables):
+
+| Variable | Default | |
+|---|---|---|
+| `PORT` | `4000` | listening port |
+| `TYPE_MIGRATOR_RATE_LIMIT` | `30` | `/migrate` requests per minute per client |
+| `TYPE_MIGRATOR_CLIENT_IP_HEADER` | unset | behind a proxy, the header with the client address (e.g. `fly-client-ip`, `x-forwarded-for`); unset, every client counts as the proxy |
+
 ## Development
 
 ```sh
