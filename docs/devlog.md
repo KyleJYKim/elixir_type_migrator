@@ -51,3 +51,7 @@
 - Atom safety for `/migrate` (PR #2): unknown names parse as a bounded placeholder pool and are
   restored in the output; 503 above 90% of the atom table. Rate limiting is still open.
 - Tagged **v1.0.0**. 70 tests pass (68 without the fork).
+- Per-IP rate limit for `/migrate` (PR #3): 30 requests per 60 s window, 429 with retry-after.
+- Deployed to Fly.io: https://elixir-type-migrator.fly.dev (one auto-stopping machine,
+  `fly deploy --ha=false`). Live checks: /health, /migrate, and the 31st request → 429. Done
+  criterion 5 (public demo) met.

@@ -53,6 +53,13 @@ docker run --rm -v "$PWD:/project:ro" elixir_type_migrator mix type.migrate /pro
 
 ### Public demo (Fly.io)
 
+Live at **https://elixir-type-migrator.fly.dev** (`POST /migrate`, `GET /health`):
+
+```sh
+curl -X POST https://elixir-type-migrator.fly.dev/migrate -H 'content-type: application/json' \
+  -d '{"items":[{"id":"Mod.fun/2","spec":"@spec fun(integer, Keyword.t()) :: term"}]}'
+```
+
 The service is deployed to [Fly.io](https://fly.io) from `fly.toml`. The image is built on Fly's
 builders. The machine stops when idle and starts on the next request. To deploy:
 
