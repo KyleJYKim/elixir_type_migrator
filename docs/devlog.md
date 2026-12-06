@@ -55,3 +55,9 @@
 - Deployed to Fly.io: https://elixir-type-migrator.fly.dev (one auto-stopping machine,
   `fly deploy --ha=false`). Live checks: /health, /migrate, and the 31st request → 429. Done
   criterion 5 (public demo) met.
+- Settled: a hand-written `term` / `term()` translates to exact `term()`, as the thesis
+  translator always has; not a question for Duboc. The gen_stage `estimate_buffered_count/2` and
+  `sync_info/3` warnings (narrower spec over a `call/3 :: term` wrapper) are findings.
+- Renamed "unchecked bodies" to "dynamic bodies" (`:dynamic_body`). `dynamic()` is gradual and
+  still checked; those warnings come from the fork's strict `subtype?` return check, not from
+  bodies that cannot be checked. Docs no longer call unresolved types "unchecked".

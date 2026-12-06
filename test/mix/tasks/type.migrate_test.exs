@@ -23,8 +23,8 @@ defmodule Mix.Tasks.Type.MigrateTest do
 
     assert out =~ "Demo.ok/1  lib/demo.ex:12"
     assert out =~ "contract: @assert_type_form (atom() -> :ok)"
-    assert out =~ "Unchecked bodies"
+    assert out =~ "Dynamic bodies"
     assert out =~ "  Demo.run/1  lib/demo.ex:20"
-    assert out =~ "1 findings, 1 unchecked bodies."
+    assert out =~ "1 findings, 1 dynamic bodies."
   end
 end

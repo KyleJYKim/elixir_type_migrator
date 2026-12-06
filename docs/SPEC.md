@@ -14,8 +14,8 @@ v1 turns the translator from my M.Sc. thesis ([type_migrator](https://github.com
 into a tested, documented, deployable tool, keeping its source-based analysis as it is.
 
 **Translation rule:** follow the translation rules already implemented in `type_migrator`.
-A type that cannot be resolved (e.g. defined in another module or a dependency) leaves that part
-of the contract unchecked rather than guessing: it becomes `dynamic()` in argument positions and
+A type that cannot be resolved (e.g. defined in another module or a dependency) makes no claim
+about that part of the contract rather than guessing: it becomes `dynamic()` (gradual) in argument positions and
 its upper bound (`term()`, or `t` for `dynamic(t)`) in return positions, because the fork checks
 asserted returns with strict subtyping, which no body satisfies against `dynamic()`
 (gldubc/elixir 3684a541). The arguments of a function type flip the position.

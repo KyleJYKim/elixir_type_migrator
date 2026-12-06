@@ -67,8 +67,8 @@ defmodule ElixirTypeMigrator do
   `"@spec f(integer) :: :ok"`. The text may also define the `@type`s it uses.
 
   Returns the `@assert_type_form` and the type references the input does not
-  define; those are unchecked (`dynamic()` in arguments, their upper bound in
-  returns). The text is only parsed, never evaluated.
+  define; those become gradual `dynamic()` in arguments and their upper bound
+  in returns. The text is only parsed, never evaluated.
 
   Safe for untrusted input: names the VM does not already know are parsed as
   placeholders from a fixed pool (see `@max_new_names`) and restored in the

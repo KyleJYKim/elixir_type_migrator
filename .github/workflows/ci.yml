@@ -89,4 +89,4 @@ jobs:
         run: |
           docker run --rm -v "$PWD/test/fixtures/projects/demo:/project:ro" elixir_type_migrator:ci \
             mix type.migrate /project | tee out.txt
-          grep -q "1 findings, 1 unchecked bodies." out.txt
+          grep -q "1 findings, 1 dynamic bodies." out.txt
