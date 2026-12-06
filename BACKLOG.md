@@ -12,6 +12,5 @@ Ideas parked until v1.0 is deployed (scope stays fixed until then).
 - **Ask Guillaume Duboc** (same email as the `:: term` question): should an asserted return accept
   a body inferred as `dynamic()`? Under strict subtyping 9 of 12 gen_stage warnings are
   "unchecked bodies" (`GenServer.call` wrappers).
-- **Before the public demo (20 Dec):** set `TYPE_MIGRATOR_CLIENT_IP_HEADER` for the chosen host's
-  proxy, or the rate limit counts every visitor as one client. (Atom exhaustion and per-IP rate
-  limiting are done.)
+- **Public demo:** check from a second network that two visitors get separate rate-limit counts
+  (`fly-client-ip`); only one client has been tested.

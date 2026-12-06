@@ -1,0 +1,43 @@
+# Fly.io deployment of the migrate service (see README, "Public demo").
+#
+#   fly apps create elixir-type-migrator     # once; app names are global, pick another if taken
+#   fly deploy --ha=false                     # one machine: the rate limit is counted per machine
+#
+# primary_region is unset, so Fly uses the region nearest to whoever deploys;
+# add e.g. `primary_region = "fra"` to pin it.
+
+app = "elixir-type-migrator"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "4000"
+  # Fly's proxy puts the visitor's address here; without it every visitor
+  # would share the proxy's rate limit.
+  TYPE_MIGRATOR_CLIENT_IP_HEADER = "fly-client-ip"
+
+[http_service]
+  internal_port = 4000
+  force_https = true
+  # Stop the machine when idle and start it on the next request (about a
+  # second), so an unused demo costs close to nothing.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 50
+    hard_limit = 100
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

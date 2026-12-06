@@ -51,6 +51,25 @@ docker run --rm -v "$PWD:/project:ro" elixir_type_migrator mix type.migrate /pro
 | `TYPE_MIGRATOR_RATE_LIMIT` | `30` | `/migrate` requests per minute per client |
 | `TYPE_MIGRATOR_CLIENT_IP_HEADER` | unset | behind a proxy, the header with the client address (e.g. `fly-client-ip`, `x-forwarded-for`); unset, every client counts as the proxy |
 
+### Public demo (Fly.io)
+
+Live at **https://elixir-type-migrator.fly.dev** (`POST /migrate`, `GET /health`):
+
+```sh
+curl -X POST https://elixir-type-migrator.fly.dev/migrate -H 'content-type: application/json' \
+  -d '{"items":[{"id":"Mod.fun/2","spec":"@spec fun(integer, Keyword.t()) :: term"}]}'
+```
+
+The service is deployed to [Fly.io](https://fly.io) from `fly.toml`. The image is built on Fly's
+builders. The machine stops when idle and starts on the next request. To deploy:
+
+```sh
+brew install flyctl && fly auth login
+fly apps create elixir-type-migrator     # once
+fly deploy --ha=false                     # one machine, so the rate limit is not split
+curl https://elixir-type-migrator.fly.dev/health
+```
+
 ## Development
 
 ```sh
