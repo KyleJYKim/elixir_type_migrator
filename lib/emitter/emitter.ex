@@ -1176,8 +1176,64 @@ defmodule ElixirTypeMigrator.Emitter do
 
         {new_acc_line_num, name, new_acc_body}
       end)
+      |> then(fn {lines, name, form} ->
+        counts = group |> Enum.map(fn {_, _, ins, out} -> leaves([out | ins]) end)
+        {lines, name, form, Enum.reduce(counts, {0, 0}, &add/2)}
+      end)
     end)
   end
+
+  # {gradual, total} type leaves of a translated type: a leaf is gradual when
+  # it is unresolved or dynamic, i.e. rendered as `dynamic()` in arguments and
+  # as its upper bound in returns. Mirrors the cases of
+  # descrize_elixir_types_in_string/1.
+  @doc false
+  def leaves(types) when is_list(types),
+    do: types |> Enum.map(&leaves/1) |> Enum.reduce({0, 0}, &add/2)
+
+  def leaves({:union, {l, r}}), do: leaves([l, r])
+  def leaves({:fun, {:all_arity, out}}), do: leaves(out)
+  def leaves({:fun, {ins, out}}), do: leaves([out | ins])
+  def leaves({:non_empty_list, {content, termination}}), do: leaves([content, termination])
+  def leaves({:tuple, types}), do: leaves(types)
+  def leaves({:struct, {:__struct_top__, _}}), do: {0, 1}
+  # Fields unresolved: rendered as a gradual struct.
+  def leaves({:struct, {_name, []}}), do: {1, 1}
+
+  def leaves({:struct, {_name, fields}}),
+    do: fields |> Enum.flat_map(&Tuple.to_list/1) |> leaves()
+
+  def leaves({:closed_map, fields}), do: fields |> Enum.flat_map(&Tuple.to_list/1) |> leaves()
+  def leaves({:if_set, type}), do: leaves(type)
+  def leaves(:...), do: {0, 0}
+  def leaves({:dynamic, _}), do: {1, 1}
+  def leaves({:interval, _}), do: {0, 1}
+  def leaves({:atom, _}), do: {0, 1}
+
+  def leaves(leaf)
+      when leaf in [
+             :none,
+             :term,
+             :pid,
+             :port,
+             :reference,
+             :integer,
+             :float,
+             :atom,
+             :binary,
+             :bitstring,
+             :empty_list,
+             :tuple,
+             :open_map,
+             :fun,
+             :list
+           ],
+      do: {0, 1}
+
+  # :dynamic, {:def_not_found, _} and anything else the renderer widens.
+  def leaves(_), do: {1, 1}
+
+  defp add({g1, t1}, {g2, t2}), do: {g1 + g2, t1 + t2}
 
   defp flip(:pos), do: :neg
   defp flip(:neg), do: :pos

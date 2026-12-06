@@ -26,5 +26,8 @@ defmodule Mix.Tasks.Type.MigrateTest do
     assert out =~ "Dynamic bodies"
     assert out =~ "  Demo.run/1  lib/demo.ex:20"
     assert out =~ "1 findings, 1 dynamic bodies."
+
+    assert out =~
+             "Unresolved (gradual dynamic()): 2 of 10 type leaves (20.0%), in 2 of 5 contracts (40.0%)."
   end
 end

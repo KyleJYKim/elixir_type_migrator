@@ -12,7 +12,9 @@ defmodule ElixirTypeMigrator do
   Translates every `@spec` in the project's first-party `.ex` files.
 
   Returns one annotation per function, located at its first `@spec` line, with
-  the file path relative to `project_dir`.
+  the file path relative to `project_dir`. `:gradual` of its `:leaves` type
+  leaves are unresolved, so gradual (`dynamic()` in arguments, the upper bound
+  in returns).
   """
   @spec annotations(Path.t()) :: [Checker.annotation()]
   def annotations(project_dir) do
@@ -35,12 +37,102 @@ defmodule ElixirTypeMigrator do
   end
 
   defp annotations_for(ast, types, file) do
+    {specs, defs} = arities(ast)
+
     ast
     |> SpecTranslator.process()
     |> then(&Emitter.process(:descrize_assert, &1, types))
-    |> Enum.map(fn {lines, {module, function}, form} ->
-      %{file: file, line: Enum.min(lines), module: module, function: function, form: form}
+    |> Enum.map(fn {lines, {module, function}, form, {gradual, leaves}} ->
+      %{
+        file: file,
+        line: Enum.min(lines),
+        module: module,
+        function: function,
+        form: form,
+        gradual: gradual,
+        leaves: leaves,
+        skipped: skip_reason(lines, function, specs, defs)
+      }
     end)
+  end
+
+  # The annotation goes above the first `def` after the specs, and the fork
+  # applies it to that definition's full arity. When no spec has that arity,
+  # e.g. `@spec run(t)` over `def run(flow, opts \\\\ [])`, it cannot be placed.
+  defp skip_reason(lines, function, specs, defs) do
+    spec_arities = lines |> Enum.map(&Map.get(specs, &1)) |> Enum.uniq()
+    first = Enum.min(lines)
+
+    def_arity =
+      Enum.find_value(defs, fn {line, name, arity} ->
+        if line > first and Atom.to_string(name) == function, do: arity
+      end)
+
+    cond do
+      # Nothing to compare against: place it as before.
+      def_arity == nil or nil in spec_arities ->
+        nil
+
+      # Specs for several arities, one of them the definition's, are accepted
+      # by the fork (e.g. Ecto.Type.dump/2 and dump/3).
+      def_arity not in spec_arities ->
+        "@spec arity #{Enum.join(spec_arities, "/")} differs from the definition's arity " <>
+          "#{def_arity} (default arguments); the fork annotates the full arity only"
+
+      true ->
+        nil
+    end
+  end
+
+  # %{spec_line => arity} and [{def_line, name, arity}] sorted by line.
+  defp arities(ast) do
+    {_, {specs, defs}} =
+      Macro.prewalk(ast, {%{}, []}, fn
+        {:@, meta, [{:spec, _, [spec]}]} = node, {specs, defs} ->
+          case spec_head(spec) do
+            {_name, args} -> {node, {Map.put(specs, meta[:line], length(args)), defs}}
+            nil -> {node, {specs, defs}}
+          end
+
+        {kind, meta, [head | _]} = node, {specs, defs}
+        when kind in [:def, :defp, :defmacro, :defmacrop] ->
+          case def_head(head) do
+            {name, args} -> {node, {specs, [{meta[:line], name, length(args)} | defs]}}
+            nil -> {node, {specs, defs}}
+          end
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    {specs, Enum.sort(defs)}
+  end
+
+  defp spec_head({:when, _, [spec, _]}), do: spec_head(spec)
+  defp spec_head({:"::", _, [{name, _, args}, _]}) when is_atom(name), do: {name, List.wrap(args)}
+  defp spec_head(_), do: nil
+
+  defp def_head({:when, _, [head | _]}), do: def_head(head)
+  defp def_head({name, _, args}) when is_atom(name), do: {name, List.wrap(args)}
+  defp def_head(_), do: nil
+
+  @doc """
+  Sums the gradual (unresolved) type leaves of `annotations`: the share of the
+  contracts that the translation could not resolve and left to `dynamic()`.
+  """
+  @spec gradual_share([Checker.annotation()]) :: %{
+          gradual: non_neg_integer(),
+          leaves: non_neg_integer(),
+          contracts: non_neg_integer(),
+          gradual_contracts: non_neg_integer()
+        }
+  def gradual_share(annotations) do
+    %{
+      gradual: annotations |> Enum.map(& &1.gradual) |> Enum.sum(),
+      leaves: annotations |> Enum.map(& &1.leaves) |> Enum.sum(),
+      contracts: length(annotations),
+      gradual_contracts: Enum.count(annotations, &(&1.gradual > 0))
+    }
   end
 
   @doc """
@@ -187,7 +279,7 @@ defmodule ElixirTypeMigrator do
     specs = SpecTranslator.process(ast)
 
     case Emitter.process(:descrize_assert, specs, types) do
-      [{_lines, {@input_module, _fun}, form}] -> {:ok, form}
+      [{_lines, {@input_module, _fun}, form, _counts}] -> {:ok, form}
       [] -> {:error, "no @spec found"}
       [_ | _] -> {:error, "expected the @specs of one function"}
     end

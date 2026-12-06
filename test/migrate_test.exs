@@ -13,6 +13,37 @@ defmodule ElixirTypeMigrator.MigrateTest do
            ] = ElixirTypeMigrator.annotations(@demo)
   end
 
+  @tag :tmp_dir
+  test "a spec for only a shorter arity of a default-argument function is not placed",
+       %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+
+    File.write!(Path.join(dir, "lib/a.ex"), """
+    defmodule A do
+      @spec run(atom) :: :ok
+      def run(x, opts \\\\ []), do: :ok
+
+      @spec dump(atom, term) :: :ok
+      @spec dump(atom, term, term) :: :ok
+      def dump(type, value, dumper \\\\ nil), do: :ok
+
+      @spec plain(atom) :: :ok
+      def plain(x), do: :ok
+    end
+    """)
+
+    annotations = ElixirTypeMigrator.annotations(dir)
+    skipped = for a <- annotations, a.skipped, do: {a.function, a.line}
+    # run/2 has no spec of its arity; dump/3 has one, so only the dump/2 spec is dropped.
+    assert skipped == [{"run", 2}, {"dump", 5}]
+
+    ElixirTypeMigrator.Checker.annotate(dir, annotations)
+    annotated = File.read!(Path.join(dir, "lib/a.ex"))
+    assert annotated =~ "@assert_type_form (atom(), term(), term() -> :ok)"
+    assert annotated =~ "@assert_type_form (atom() -> :ok)\n  @spec plain"
+    refute annotated =~ "@assert_type_form (atom() -> :ok)\n  @spec run"
+  end
+
   @tag :fork
   @tag :tmp_dir
   @tag timeout: 300_000
