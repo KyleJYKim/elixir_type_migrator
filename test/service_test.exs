@@ -13,6 +13,30 @@ defmodule ElixirTypeMigrator.ServiceTest do
 
   defp json(conn), do: Jason.decode!(conn.resp_body)
 
+  describe "web UI" do
+    test "GET / serves the page with a strict content security policy" do
+      conn = conn(:get, "/") |> Router.call(Router.init([]))
+
+      assert conn.status == 200
+      assert ["text/html" <> _] = get_resp_header(conn, "content-type")
+      assert conn.resp_body =~ ~s(<textarea id="spec")
+      assert [csp] = get_resp_header(conn, "content-security-policy")
+      assert csp =~ "script-src 'self'"
+      refute csp =~ "unsafe-inline"
+    end
+
+    test "serves its CSS and JS, and nothing else from priv" do
+      for {path, type} <- [{"/app.js", "text/javascript"}, {"/app.css", "text/css"}] do
+        conn = conn(:get, path) |> Router.call(Router.init([]))
+        assert conn.status == 200, path
+        assert [content_type] = get_resp_header(conn, "content-type")
+        assert content_type =~ type
+      end
+
+      assert conn(:get, "/index.html") |> Router.call(Router.init([])) |> Map.get(:status) == 404
+    end
+  end
+
   test "GET /health" do
     conn = conn(:get, "/health") |> Router.call(Router.init([]))
     assert conn.status == 200

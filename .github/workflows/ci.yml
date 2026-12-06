@@ -77,6 +77,12 @@ jobs:
           for i in $(seq 1 30); do curl -fsS localhost:4000/health && exit 0; sleep 1; done
           docker logs svc; exit 1
 
+      - name: The web UI is served from the image
+        run: |
+          curl -fsS localhost:4000/ | grep -q 'id="spec"'
+          curl -fsS localhost:4000/app.js | grep -q 'fetch("/migrate"'
+          curl -fsS localhost:4000/app.css | grep -q -- '--accent'
+
       - name: POST /migrate returns the SPEC contract
         run: |
           out=$(curl -fsS -X POST localhost:4000/migrate -H 'content-type: application/json' \

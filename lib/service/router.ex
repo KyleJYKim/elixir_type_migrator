@@ -1,7 +1,8 @@
 defmodule ElixirTypeMigrator.Service.Router do
   @moduledoc """
   The migrate service: `POST /migrate` translates TypeSpecs to Elixir Types,
-  `GET /health` reports liveness. Translation only; nothing is compiled.
+  `GET /health` reports liveness, and `GET /` serves a web page for trying it.
+  Translation only; nothing is compiled.
 
       POST /migrate
       {"items": [{"id": "Mod.fun/2", "spec": "@spec fun(integer, Keyword.t()) :: term"}]}
@@ -30,11 +31,27 @@ defmodule ElixirTypeMigrator.Service.Router do
   @atom_ceiling 0.9
 
   plug(Plug.Logger)
+  plug(:security_headers)
+
+  # The web UI: GET / serves index.html; its CSS and JS come from priv/static.
+  plug(Plug.Static,
+    at: "/",
+    from: {:elixir_type_migrator, "priv/static"},
+    only: ~w(app.css app.js),
+    cache_control_for_etags: "public, max-age=300"
+  )
+
   # Before body parsing, so a limited client costs no JSON decoding.
   plug(ElixirTypeMigrator.Service.RateLimiter)
   plug(:match)
   plug(Plug.Parsers, parsers: [:json], json_decoder: Jason, length: 256_000)
   plug(:dispatch)
+
+  get "/" do
+    conn
+    |> put_resp_content_type("text/html")
+    |> send_file(200, Application.app_dir(:elixir_type_migrator, "priv/static/index.html"))
+  end
 
   get "/health" do
     send_json(conn, 200, %{status: "ok", translator_version: version()})
@@ -126,6 +143,17 @@ defmodule ElixirTypeMigrator.Service.Router do
       end
 
     send_json(conn, conn.status, %{error: message})
+  end
+
+  # The page loads only its own CSS and JS and talks only to this origin.
+  @csp "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " <>
+         "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+  defp security_headers(conn, _opts) do
+    conn
+    |> put_resp_header("content-security-policy", @csp)
+    |> put_resp_header("x-content-type-options", "nosniff")
+    |> put_resp_header("referrer-policy", "no-referrer")
   end
 
   defp send_json(conn, status, body) do

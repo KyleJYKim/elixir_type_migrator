@@ -37,6 +37,7 @@ WORKDIR /app
 COPY mix.exs mix.lock ./
 RUN mix deps.get --only prod && mix deps.compile
 COPY lib lib
+COPY priv priv
 RUN mix compile
 
 # --- 3. Runtime ---------------------------------------------------------------
