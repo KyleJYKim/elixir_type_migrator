@@ -61,3 +61,5 @@
 - Renamed "unchecked bodies" to "dynamic bodies" (`:dynamic_body`). `dynamic()` is gradual and
   still checked; those warnings come from the fork's strict `subtype?` return check, not from
   bodies that cannot be checked. Docs no longer call unresolved types "unchecked".
+- Web UI at `GET /` (priv/static, no external assets, strict CSP): paste a spec, get the
+  highlighted `@assert_type_form`, copy it, see unresolved types; examples; handles 429.

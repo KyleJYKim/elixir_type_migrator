@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>elixir_type_migrator: TypeSpecs to Elixir Types</title>
+  <meta name="description" content="Translate Elixir TypeSpecs into set-theoretic Elixir Types (@assert_type_form).">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1><span class="mark">::</span> elixir_type_migrator</h1>
+      <p class="lede">Translate a function's <code>@spec</code> into an Elixir set-theoretic type: the
+        <code>@assert_type_form</code> the type checker holds the function to.</p>
+    </div>
+  </header>
+
+  <main class="wrap grid">
+    <section class="panel" aria-labelledby="input-title">
+      <div class="panel-head">
+        <h2 id="input-title">TypeSpec</h2>
+        <div class="examples" role="group" aria-label="Examples">
+          <span class="muted">Examples:</span>
+          <button type="button" class="chip" data-example="0">Unresolved type</button>
+          <button type="button" class="chip" data-example="1">Local @type</button>
+          <button type="button" class="chip" data-example="2">Guards</button>
+          <button type="button" class="chip" data-example="3">Several specs</button>
+          <button type="button" class="chip" data-example="4">Function argument</button>
+        </div>
+      </div>
+
+      <label for="spec" class="sr-only">The @spec of one function, and any @type it uses</label>
+      <textarea id="spec" spellcheck="false" autocomplete="off" autocapitalize="off"
+        maxlength="4000" placeholder="@spec fetch(id(), keyword()) :: {:ok, map()} | :error"></textarea>
+
+      <div class="actions">
+        <button type="button" id="translate" class="primary">Translate</button>
+        <span class="muted hint"><kbd id="mod-key">Ctrl</kbd> + <kbd>Enter</kbd></span>
+        <span class="muted counter" id="counter">0 / 4000</span>
+      </div>
+      <p class="muted small">One function's <code>@spec</code>s (several are combined into one
+        intersection), plus any <code>@type</code>s they use. The text is parsed, never run.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="output-title" aria-live="polite">
+      <div class="panel-head">
+        <h2 id="output-title">Elixir Type</h2>
+        <span class="muted small" id="meta"></span>
+      </div>
+
+      <div id="empty" class="empty">
+        <p>The translation appears here.</p>
+        <p class="muted small">Pick an example or paste a spec, then press Translate.</p>
+      </div>
+
+      <div id="result" hidden>
+        <div class="code-wrap">
+          <pre><code id="translation"></code></pre>
+          <button type="button" id="copy" class="copy" aria-label="Copy the translation">Copy</button>
+        </div>
+
+        <div id="unresolved-block" hidden>
+          <h3>Unresolved types</h3>
+          <ul id="unresolved" class="chips"></ul>
+          <p class="muted small">Not defined in the input, so they are gradual: <code>dynamic()</code>
+            in arguments and their upper bound (<code>term()</code>) in returns. Define them with
+            <code>@type</code> above the spec to make the contract precise.</p>
+        </div>
+        <p id="all-resolved" class="ok small" hidden>Every type in the spec was resolved.</p>
+      </div>
+
+      <div id="error" class="error" role="alert" hidden></div>
+    </section>
+  </main>
+
+  <section class="wrap about" aria-labelledby="about-title">
+    <h2 id="about-title">How it works</h2>
+    <div class="cards">
+      <div class="card">
+        <h3>Translate</h3>
+        <p>Each <code>@spec</code> becomes a function type such as
+          <code>(integer() -&gt; :ok)</code>. Unions become <code>or</code>, and several specs for
+          one function become an intersection with <code>and</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Check a project</h3>
+        <p>Run <code>mix type.migrate</code> to insert every contract into a copy of a project and
+          compile it with the type checker. It reports each function whose body breaks its
+          contract.</p>
+      </div>
+      <div class="card">
+        <h3>API</h3>
+        <p><code>POST /migrate</code> takes up to 50 specs at once as JSON. Each client may send 30
+          requests per minute.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="wrap foot muted small">
+    <span id="version">elixir_type_migrator</span>
+    <span>Types follow the <code>gldubc/elixir</code> type checker.</span>
+  </footer>
+</body>
+</html>

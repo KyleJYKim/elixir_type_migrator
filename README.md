@@ -53,7 +53,8 @@ docker run --rm -v "$PWD:/project:ro" elixir_type_migrator mix type.migrate /pro
 
 ### Public demo (Fly.io)
 
-Live at **https://elixir-type-migrator.fly.dev** (`POST /migrate`, `GET /health`):
+Live at **https://elixir-type-migrator.fly.dev**: open it in a browser to translate specs in a
+web page, or call the API (`POST /migrate`, `GET /health`) directly:
 
 ```sh
 curl -X POST https://elixir-type-migrator.fly.dev/migrate -H 'content-type: application/json' \
