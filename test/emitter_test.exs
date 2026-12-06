@@ -10,7 +10,7 @@ defmodule ElixirTypeMigrator.EmitterTest do
 
     :descrize_assert
     |> Emitter.process(SpecTranslator.process(ast), types)
-    |> Enum.map(fn {_lines, {_m, f}, form} -> {f, form} end)
+    |> Enum.map(fn {_lines, {_m, f}, form, _counts} -> {f, form} end)
   end
 
   describe "unresolved types (here Remote.t(), defined in no visited module)" do
@@ -35,6 +35,47 @@ defmodule ElixirTypeMigrator.EmitterTest do
                forms(
                  "defmodule A, do: @spec f((Remote.t() -> Remote.t())) :: (Remote.t() -> Remote.t())"
                )
+    end
+  end
+
+  describe "gradual leaf counts" do
+    defp counts(source) do
+      {:ok, ast} = Source.parse(source)
+      types = TypeTranslator.process([ast])
+
+      :descrize_assert
+      |> Emitter.process(SpecTranslator.process(ast), types)
+      |> Enum.map(fn {_lines, {_m, f}, _form, counts} -> {f, counts} end)
+    end
+
+    test "count unresolved leaves in arguments and returns" do
+      assert [{"f", {0, 3}}] = counts("defmodule A, do: @spec f(integer, atom) :: :ok")
+      assert [{"f", {1, 2}}] = counts("defmodule A, do: @spec f(Remote.t()) :: :ok")
+
+      assert [{"f", {2, 4}}] =
+               counts("defmodule A, do: @spec f(atom()) :: {:ok, Remote.t()} | Remote.t()")
+    end
+
+    test "resolve local types before counting" do
+      source = """
+      defmodule A do
+        @type id :: integer | atom
+        @spec f(id) :: :ok
+      end
+      """
+
+      assert [{"f", {0, 3}}] = counts(source)
+    end
+
+    test "sum over the specs of one function" do
+      source = """
+      defmodule A do
+        @spec f(integer) :: :ok
+        @spec f(Remote.t()) :: :error
+      end
+      """
+
+      assert [{"f", {1, 4}}] = counts(source)
     end
   end
 end

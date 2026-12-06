@@ -55,6 +55,17 @@ defmodule Mix.Tasks.Type.Migrate do
     annotations = ElixirTypeMigrator.annotations(project_dir)
     files = annotations |> Enum.map(& &1.file) |> Enum.uniq() |> length()
     Mix.shell().info("Translated #{length(annotations)} specs in #{files} files.")
+    Mix.shell().info(gradual_line(annotations))
+
+    skipped = Enum.filter(annotations, & &1[:skipped])
+
+    if skipped != [] do
+      Mix.shell().info("Not placed (#{length(skipped)}):")
+
+      Enum.each(skipped, fn a ->
+        Mix.shell().info("  #{a.module}.#{a.function}  #{a.file}:#{a.line}  #{a.skipped}")
+      end)
+    end
 
     if opts[:translate_only] do
       Enum.each(annotations, &print_translation/1)
@@ -130,6 +141,17 @@ defmodule Mix.Tasks.Type.Migrate do
     |> String.split("\n")
     |> Enum.each(&Mix.shell().info("  " <> &1))
   end
+
+  defp gradual_line(annotations) do
+    share = ElixirTypeMigrator.gradual_share(annotations)
+
+    "Unresolved (gradual dynamic()): #{share.gradual} of #{share.leaves} type leaves " <>
+      "(#{percent(share.gradual, share.leaves)}), in #{share.gradual_contracts} of " <>
+      "#{share.contracts} contracts (#{percent(share.gradual_contracts, share.contracts)})."
+  end
+
+  defp percent(_, 0), do: "0%"
+  defp percent(n, total), do: "#{Float.round(100 * n / total, 1)}%"
 
   defp print_translation(a) do
     Mix.shell().info("#{a.file}:#{a.line}  #{a.module}.#{a.function}  #{a.form}")

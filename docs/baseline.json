@@ -1,0 +1,139 @@
+{
+  "libraries": [
+    {
+      "contracts": 29,
+      "dynamic_bodies": 6,
+      "findings": 3,
+      "gradual": 41,
+      "gradual_contracts": 23,
+      "leaves": 680,
+      "name": "broadway",
+      "seconds": 2,
+      "skipped": 0,
+      "status": "ok",
+      "tag": "v1.3.1"
+    },
+    {
+      "contracts": 46,
+      "dynamic_bodies": 31,
+      "findings": 13,
+      "gradual": 130,
+      "gradual_contracts": 43,
+      "leaves": 1098,
+      "name": "decimal",
+      "seconds": 11,
+      "skipped": 0,
+      "status": "ok",
+      "tag": "v3.2.0"
+    },
+    {
+      "contracts": 172,
+      "dynamic_bodies": 77,
+      "findings": 71,
+      "gradual": 2210,
+      "gradual_contracts": 146,
+      "leaves": 13594,
+      "name": "ecto",
+      "seconds": 5,
+      "skipped": 3,
+      "status": "ok",
+      "tag": "v3.15.0"
+    },
+    {
+      "contracts": 34,
+      "dynamic_bodies": 2,
+      "findings": 20,
+      "gradual": 448,
+      "gradual_contracts": 26,
+      "leaves": 3421,
+      "name": "flow",
+      "seconds": 2,
+      "skipped": 1,
+      "status": "ok",
+      "tag": "v1.2.4"
+    },
+    {
+      "contracts": 25,
+      "dynamic_bodies": 9,
+      "findings": 3,
+      "gradual": 28,
+      "gradual_contracts": 15,
+      "leaves": 394,
+      "name": "gen_stage",
+      "seconds": 2,
+      "skipped": 0,
+      "status": "ok",
+      "tag": "v1.3.2"
+    },
+    {
+      "contracts": 22,
+      "dynamic_bodies": 3,
+      "findings": 5,
+      "gradual": 155,
+      "gradual_contracts": 22,
+      "leaves": 333,
+      "name": "jason",
+      "seconds": 13,
+      "skipped": 0,
+      "status": "ok",
+      "tag": "v1.4.5"
+    },
+    {
+      "contracts": 110,
+      "dynamic_bodies": 22,
+      "findings": 54,
+      "gradual": 674,
+      "gradual_contracts": 105,
+      "leaves": 2005,
+      "name": "mint",
+      "seconds": 16,
+      "skipped": 1,
+      "status": "ok",
+      "tag": "v1.11.0"
+    },
+    {
+      "contracts": 5,
+      "dynamic_bodies": 2,
+      "findings": 1,
+      "gradual": 2,
+      "gradual_contracts": 2,
+      "leaves": 87,
+      "name": "nimble_options",
+      "seconds": 14,
+      "skipped": 0,
+      "status": "ok",
+      "tag": "v1.2.0"
+    },
+    {
+      "contracts": 76,
+      "dynamic_bodies": 2,
+      "findings": 7,
+      "gradual": 1753,
+      "gradual_contracts": 76,
+      "leaves": 12057,
+      "name": "nimble_parsec",
+      "seconds": 2,
+      "skipped": 39,
+      "status": "ok",
+      "tag": "v1.4.2"
+    },
+    {
+      "contracts": 88,
+      "dynamic_bodies": 23,
+      "findings": 28,
+      "gradual": 1776,
+      "gradual_contracts": 75,
+      "leaves": 12840,
+      "name": "plug",
+      "seconds": 4,
+      "skipped": 0,
+      "status": "ok",
+      "tag": "v1.20.4"
+    }
+  ],
+  "meta": {
+    "date": "2026-12-06",
+    "fork": "6c6ab0e6e244",
+    "translator_version": "1.0.0"
+  }
+}

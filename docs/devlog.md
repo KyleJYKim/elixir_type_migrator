@@ -61,3 +61,9 @@
 - Renamed "unchecked bodies" to "dynamic bodies" (`:dynamic_body`). `dynamic()` is gradual and
   still checked; those warnings come from the fork's strict `subtype?` return check, not from
   bodies that cannot be checked. Docs no longer call unresolved types "unchecked".
+- Baseline (`bench/baseline.exs`, `docs/baseline.md`): 10 pinned libraries, 607 contracts,
+  15.5% of type leaves unresolved, 87.8% of contracts with at least one; 205 findings, 177
+  dynamic bodies. `mix type.migrate` now prints the unresolved share.
+- Fixed: a `@spec` for only a shorter arity of a default-argument function (flow `run/1`, mint
+  `decode_next/1`) was placed above the full-arity `def`, and the fork crashed. Such contracts
+  are now reported as "not placed" (44 in the corpus); mint and flow now check.
