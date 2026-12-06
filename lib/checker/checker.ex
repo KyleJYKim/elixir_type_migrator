@@ -14,7 +14,10 @@ defmodule ElixirTypeMigrator.Checker do
 
   require Logger
 
-  @typedoc "A translated contract to insert above the `@spec` at `line` of `file`."
+  @typedoc """
+  A translated contract to insert above the `@spec` at `line` of `file`. One
+  with a `:skipped` reason is not inserted.
+  """
   @type annotation :: %{
           required(:file) => Path.t(),
           required(:line) => pos_integer(),
@@ -85,6 +88,7 @@ defmodule ElixirTypeMigrator.Checker do
   @spec annotate(Path.t(), [annotation()]) :: %{Path.t() => %{pos_integer() => pos_integer()}}
   def annotate(root, annotations) do
     annotations
+    |> Enum.reject(&Map.get(&1, :skipped))
     |> Enum.group_by(& &1.file)
     |> Map.new(fn {file, anns} ->
       path = Path.join(root, file)
