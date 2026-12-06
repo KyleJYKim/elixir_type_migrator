@@ -34,13 +34,15 @@ defmodule ElixirTypeMigrator.Checker do
         }
 
   @typedoc """
-  `:unchecked_body` marks a return mismatch where the body's inferred type is
-  exactly `dynamic()` (e.g. a `GenServer.call` wrapper): the fork checks
-  asserted returns with strict subtyping, which `dynamic()` never satisfies, so
-  the warning says the body is untyped, not that it breaks its contract.
-  Everything else is a `:finding`.
+  `:dynamic_body` marks a return mismatch where the body's inferred type is
+  exactly `dynamic()` (e.g. a `GenServer.call` wrapper). Under gradual typing
+  `dynamic()` is compatible with any contract it is not disjoint from, but the
+  fork checks asserted returns with strict subtyping (3684a541), which a
+  `dynamic()` body never satisfies. Such a warning comes from that strict
+  check, not from the body breaking its contract. Everything else is a
+  `:finding`.
   """
-  @type kind :: :finding | :unchecked_body
+  @type kind :: :finding | :dynamic_body
 
   @prefix "@assert_type_form "
 
@@ -305,7 +307,7 @@ defmodule ElixirTypeMigrator.Checker do
     if String.starts_with?(message, "asserted return type does not match") and
          match?([type] when is_binary(type), inferred) and
          String.trim(hd(inferred)) == "dynamic()",
-       do: :unchecked_body,
+       do: :dynamic_body,
        else: :finding
   end
 

@@ -86,7 +86,7 @@ defmodule Mix.Tasks.Type.Migrate do
   defp report(warnings, annotations) do
     contracts = Enum.group_by(annotations, &{&1.module, &1.function})
 
-    {findings, unchecked} =
+    {findings, dynamic} =
       warnings
       |> Enum.sort_by(&{&1.file, &1.line})
       |> Enum.split_with(&(&1.kind == :finding))
@@ -95,21 +95,22 @@ defmodule Mix.Tasks.Type.Migrate do
     |> Enum.map(&{&1, Map.get(contracts, {&1.module, &1.function}, [])})
     |> Enum.each(&print_warning/1)
 
-    if unchecked != [] do
+    if dynamic != [] do
       Mix.shell().info([
         "\n",
         :bright,
-        "Unchecked bodies",
+        "Dynamic bodies",
         :reset,
-        " (the body's return type is dynamic(), so the contract cannot be checked):"
+        " (the body's inferred return type is dynamic(); the fork's strict return" <>
+          " check rejects it, though dynamic() is compatible with the contract):"
       ])
 
-      Enum.each(unchecked, fn w ->
+      Enum.each(dynamic, fn w ->
         Mix.shell().info("  #{w.module}.#{w.function}/#{w.arity}  #{w.file}:#{w.line}")
       end)
     end
 
-    Mix.shell().info("\n#{length(findings)} findings, #{length(unchecked)} unchecked bodies.")
+    Mix.shell().info("\n#{length(findings)} findings, #{length(dynamic)} dynamic bodies.")
   end
 
   defp print_warning({w, contracts}) do

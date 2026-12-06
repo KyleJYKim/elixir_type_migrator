@@ -24,8 +24,8 @@ defmodule ElixirTypeMigrator.MigrateTest do
     assert ok.message =~ "but @assert_type expects:\n\n    :ok"
 
     # label/1 returns String.t(), which is unresolved: no false positive.
-    # run/1's body is untyped: reported, but not as a finding.
-    assert [%{function: "ok"}, %{function: "run", line: 20, kind: :unchecked_body}] =
+    # run/1's body is inferred dynamic(): reported, but not as a finding.
+    assert [%{function: "ok"}, %{function: "run", line: 20, kind: :dynamic_body}] =
              Enum.sort_by(warnings, & &1.line)
 
     # The source itself is untouched.

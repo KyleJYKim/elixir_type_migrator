@@ -941,8 +941,9 @@ defmodule ElixirTypeMigrator.Emitter do
   # Renders each spec as an `@assert_type_form` string.
   #
   # Every type is rendered at a polarity: :neg for arguments, :pos for returns;
-  # the arguments of a function type flip it. An unresolved type must leave its
-  # part of the contract unchecked. In arguments `dynamic()` does that. In returns
+  # the arguments of a function type flip it. An unresolved type must make no
+  # claim about its part of the contract. In arguments the gradual `dynamic()`
+  # does that. In returns
   # it does not, because the fork checks asserted returns with strict subtyping,
   # under which no body type is a subtype of `dynamic()` (gldubc/elixir 3684a541).
   # So in returns an unresolved type becomes its upper bound: `term()`, and `t`

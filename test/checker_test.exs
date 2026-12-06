@@ -103,7 +103,7 @@ defmodule ElixirTypeMigrator.CheckerTest do
       assert inc.kind == :finding
     end
 
-    test "marks a return mismatch with an inferred dynamic() body as :unchecked_body" do
+    test "marks a return mismatch with an inferred dynamic() body as :dynamic_body" do
       output = """
           warning: asserted return type does not match the function body:
 
@@ -125,7 +125,7 @@ defmodule ElixirTypeMigrator.CheckerTest do
           └─ lib/gen_stage.ex:12:7: GenStage.demand/1
       """
 
-      assert [%{kind: :unchecked_body}] = Checker.parse_warnings(output)
+      assert [%{kind: :dynamic_body}] = Checker.parse_warnings(output)
 
       # A narrower dynamic(...) still says something about the body: a finding.
       narrower = String.replace(output, "    dynamic()\n", "    dynamic(:error)\n")
