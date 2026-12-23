@@ -71,10 +71,84 @@ defmodule ElixirTypeMigrator.Checker do
       envs = Keyword.get(opts, :mix_envs, ["dev", "prod"])
 
       case compile(work_dir, elixir_bin, envs) do
-        {:ok, output} -> {:ok, output |> parse_warnings() |> Enum.map(&unmap(&1, line_maps))}
+        {:ok, output} -> {:ok, project_warnings(output, line_maps, work_dir)}
         {:error, reason, output} -> {:error, reason, output}
       end
     else
+      {:error, reason} -> {:error, reason, ""}
+    end
+  end
+
+  @typedoc """
+  What a two-phase check hands the annotation function after compiling the
+  project once without annotations: the mirrored project and the build.
+  """
+  @type build :: %{work_dir: Path.t(), env: String.t(), elixir_bin: Path.t()}
+
+  @doc """
+  Two-phase check, for annotations that come from compiled code (v3):
+  compiles the mirrored project once without annotations, calls
+  `annotations_fun` with the `t:build/0`, inserts what it returns and
+  recompiles. Returns the annotations too, since they exist only after the
+  first compile.
+
+  Takes the options of `check/3`, plus `translate_only: true` to stop after
+  the first compile and return the annotations without checking them.
+  """
+  @spec check_compiled(Path.t(), (build() -> [annotation()]), keyword()) ::
+          {:ok, [annotation()], [warning()]} | {:error, String.t(), String.t()}
+  def check_compiled(project_dir, annotations_fun, opts \\ []) do
+    project_dir = Path.expand(project_dir)
+
+    with {:ok, elixir_bin} <- elixir_bin(opts) do
+      work_dir =
+        opts
+        |> Keyword.get_lazy(:work_dir, fn -> default_work_dir(project_dir) end)
+        |> Path.expand()
+
+      envs = Keyword.get(opts, :mix_envs, ["dev", "prod"])
+
+      Enum.reduce_while(envs, {:error, "no MIX_ENV to try", ""}, fn env, _acc ->
+        case two_phase(project_dir, work_dir, elixir_bin, env, annotations_fun, opts) do
+          {:ok, _, _} = ok ->
+            {:halt, ok}
+
+          {:error, reason, output} = error ->
+            Logger.debug("Compile failed in MIX_ENV=#{env}: #{reason}\n#{output}")
+            {:cont, error}
+        end
+      end)
+    else
+      {:error, reason} -> {:error, reason, ""}
+    end
+  end
+
+  defp two_phase(project_dir, work_dir, elixir_bin, env, annotations_fun, opts) do
+    # Mirroring per env restores pristine sources, in case an earlier env's
+    # attempt left annotations in them; _build survives.
+    with :ok <- mirror_or_error(project_dir, work_dir),
+         {:ok, _} <- compile_in(work_dir, elixir_bin, env) do
+      annotations = annotations_fun.(%{work_dir: work_dir, env: env, elixir_bin: elixir_bin})
+
+      if opts[:translate_only] do
+        {:ok, annotations, []}
+      else
+        line_maps = annotate(work_dir, annotations)
+
+        case mix(["compile", "--force"], work_dir, elixir_bin, env, "mix compile") do
+          {:ok, output} ->
+            {:ok, annotations, project_warnings(output, line_maps, work_dir)}
+
+          error ->
+            error
+        end
+      end
+    end
+  end
+
+  defp mirror_or_error(project_dir, work_dir) do
+    case mirror(project_dir, work_dir) do
+      :ok -> :ok
       {:error, reason} -> {:error, reason, ""}
     end
   end
@@ -137,6 +211,21 @@ defmodule ElixirTypeMigrator.Checker do
       end)
 
     %{warning | line: line, message: message}
+  end
+
+  # Only warnings in the project's own files: a fresh work dir also compiles
+  # the dependencies, and the fork reports type warnings in their code too,
+  # which no contract of the project caused.
+  defp project_warnings(output, line_maps, work_dir) do
+    output
+    |> parse_warnings()
+    |> Enum.filter(&own_file?(&1.file, work_dir))
+    |> Enum.map(&unmap(&1, line_maps))
+  end
+
+  defp own_file?(file, work_dir) do
+    Path.type(file) == :relative and not String.starts_with?(file, "deps/") and
+      File.regular?(Path.join(work_dir, file))
   end
 
   defp remap(line_maps, file, line) do

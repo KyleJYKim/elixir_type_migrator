@@ -8,7 +8,7 @@
       "gradual_contracts": 23,
       "leaves": 680,
       "name": "broadway",
-      "seconds": 2,
+      "seconds": 3,
       "skipped": 0,
       "status": "ok",
       "tag": "v1.3.1"
@@ -16,12 +16,12 @@
     {
       "contracts": 46,
       "dynamic_bodies": 31,
-      "findings": 13,
+      "findings": 11,
       "gradual": 130,
       "gradual_contracts": 43,
       "leaves": 1098,
       "name": "decimal",
-      "seconds": 11,
+      "seconds": 13,
       "skipped": 0,
       "status": "ok",
       "tag": "v3.2.0"
@@ -34,7 +34,7 @@
       "gradual_contracts": 146,
       "leaves": 13594,
       "name": "ecto",
-      "seconds": 5,
+      "seconds": 6,
       "skipped": 3,
       "status": "ok",
       "tag": "v3.15.0"
@@ -68,12 +68,12 @@
     {
       "contracts": 22,
       "dynamic_bodies": 3,
-      "findings": 5,
+      "findings": 3,
       "gradual": 155,
       "gradual_contracts": 22,
       "leaves": 333,
       "name": "jason",
-      "seconds": 13,
+      "seconds": 14,
       "skipped": 0,
       "status": "ok",
       "tag": "v1.4.5"
@@ -81,12 +81,12 @@
     {
       "contracts": 110,
       "dynamic_bodies": 22,
-      "findings": 54,
+      "findings": 53,
       "gradual": 674,
       "gradual_contracts": 105,
       "leaves": 2005,
       "name": "mint",
-      "seconds": 16,
+      "seconds": 18,
       "skipped": 1,
       "status": "ok",
       "tag": "v1.11.0"
@@ -99,7 +99,7 @@
       "gradual_contracts": 2,
       "leaves": 87,
       "name": "nimble_options",
-      "seconds": 14,
+      "seconds": 15,
       "skipped": 0,
       "status": "ok",
       "tag": "v1.2.0"
@@ -112,7 +112,7 @@
       "gradual_contracts": 76,
       "leaves": 12057,
       "name": "nimble_parsec",
-      "seconds": 2,
+      "seconds": 1,
       "skipped": 39,
       "status": "ok",
       "tag": "v1.4.2"
@@ -125,14 +125,14 @@
       "gradual_contracts": 75,
       "leaves": 12840,
       "name": "plug",
-      "seconds": 4,
+      "seconds": 5,
       "skipped": 0,
       "status": "ok",
       "tag": "v1.20.4"
     }
   ],
   "meta": {
-    "date": "2026-12-06",
+    "date": "2026-12-23",
     "fork": "6c6ab0e6e244",
     "translator_version": "1.0.0"
   }

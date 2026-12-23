@@ -20,7 +20,11 @@ defmodule Mix.Tasks.Type.Migrate do
     * `--env ENV` - the only `MIX_ENV` to compile in (default: try `dev`, then `prod`)
     * `--write` - also insert the `@assert_type_form` annotations into the
       project's files, for review; files that already have any are skipped
-    * `--translate-only` - list the translations without compiling
+    * `--translate-only` - list the translations without checking them
+    * `--source source|beam` - where specs and types come from (default `source`):
+      `source` reads the project's `.ex` files; `beam` (v3) compiles the project
+      once with the fork and reads its `.beam` files, so types from dependencies,
+      Elixir and OTP resolve. With `beam`, `--translate-only` still compiles.
   """
 
   use Mix.Task
@@ -32,7 +36,8 @@ defmodule Mix.Tasks.Type.Migrate do
     work_dir: :string,
     env: :string,
     write: :boolean,
-    translate_only: :boolean
+    translate_only: :boolean,
+    source: :string
   ]
 
   @impl Mix.Task
@@ -51,8 +56,55 @@ defmodule Mix.Tasks.Type.Migrate do
       Mix.raise("No mix.exs in #{project_dir}")
     end
 
+    annotations =
+      case opts[:source] || "source" do
+        "source" -> run_from_source(project_dir, opts)
+        "beam" -> run_from_beams(project_dir, opts)
+        other -> Mix.raise("--source must be source or beam, got: #{other}")
+      end
+
+    if opts[:write], do: write(project_dir, annotations)
+  end
+
+  defp run_from_source(project_dir, opts) do
     Mix.shell().info("Translating specs in #{project_dir} ...")
     annotations = ElixirTypeMigrator.annotations(project_dir)
+    summary(annotations)
+
+    if opts[:translate_only] do
+      Enum.each(annotations, &print_translation/1)
+    else
+      check(project_dir, annotations, opts)
+    end
+
+    annotations
+  end
+
+  defp run_from_beams(project_dir, opts) do
+    Mix.shell().info(
+      "Compiling #{project_dir} with the fork, then reading its typespecs from the beams" <>
+        " (the first run also compiles its deps) ..."
+    )
+
+    check_opts = [{:translate_only, opts[:translate_only] || false} | check_opts(opts)]
+
+    case Checker.check_compiled(project_dir, &ElixirTypeMigrator.beam_annotations/1, check_opts) do
+      {:ok, annotations, warnings} ->
+        summary(annotations)
+
+        if opts[:translate_only],
+          do: Enum.each(annotations, &print_translation/1),
+          else: report(warnings, annotations)
+
+        annotations
+
+      {:error, reason, output} ->
+        if output != "", do: Mix.shell().error(output)
+        Mix.raise("Could not check #{project_dir}: #{reason}")
+    end
+  end
+
+  defp summary(annotations) do
     files = annotations |> Enum.map(& &1.file) |> Enum.uniq() |> length()
     Mix.shell().info("Translated #{length(annotations)} specs in #{files} files.")
     Mix.shell().info(gradual_line(annotations))
@@ -66,21 +118,16 @@ defmodule Mix.Tasks.Type.Migrate do
         Mix.shell().info("  #{a.module}.#{a.function}  #{a.file}:#{a.line}  #{a.skipped}")
       end)
     end
+  end
 
-    if opts[:translate_only] do
-      Enum.each(annotations, &print_translation/1)
-    else
-      check(project_dir, annotations, opts)
-    end
-
-    if opts[:write], do: write(project_dir, annotations)
+  defp check_opts(opts) do
+    [elixir_bin: opts[:elixir_bin], work_dir: opts[:work_dir]]
+    |> Keyword.reject(fn {_, v} -> is_nil(v) end)
+    |> then(fn o -> if env = opts[:env], do: [{:mix_envs, [env]} | o], else: o end)
   end
 
   defp check(project_dir, annotations, opts) do
-    check_opts =
-      [elixir_bin: opts[:elixir_bin], work_dir: opts[:work_dir]]
-      |> Keyword.reject(fn {_, v} -> is_nil(v) end)
-      |> then(fn o -> if env = opts[:env], do: [{:mix_envs, [env]} | o], else: o end)
+    check_opts = check_opts(opts)
 
     Mix.shell().info("Checking with the fork (the first run also compiles its deps) ...")
 

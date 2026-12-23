@@ -26,6 +26,56 @@ defmodule ElixirTypeMigrator.Source.Beam do
   end
 
   @doc """
+  Reads the modules in `seeds` plus every module their types refer to,
+  transitively, found among the `.beam` files of `ebin_dirs` (e.g. deps,
+  Elixir and OTP). Only referenced modules are read, which keeps the type
+  table small: the translator expands every type it is given.
+  """
+  @spec read_closure([module_ast()], [Path.t()]) :: [module_ast()]
+  def read_closure(seeds, ebin_dirs) do
+    index = Map.new(beam_files(ebin_dirs), &{module_name(&1), &1})
+    seen = MapSet.new(seeds, & &1.module)
+    closure(seeds, seeds, seen, index)
+  end
+
+  defp closure([], acc, _seen, _index), do: acc
+
+  defp closure(frontier, acc, seen, index) do
+    wanted =
+      frontier
+      |> Enum.flat_map(&references(&1.ast))
+      |> Enum.uniq()
+      |> Enum.reject(&MapSet.member?(seen, &1))
+
+    seen = Enum.into(wanted, seen)
+    found = wanted |> Enum.flat_map(&List.wrap(index[&1])) |> read_all()
+    closure(found, acc ++ found, seen, index)
+  end
+
+  # Modules named in remote types (`Mod.t()`, `:mod.t()`) and structs.
+  defp references(ast) do
+    {_, refs} =
+      Macro.prewalk(ast, [], fn
+        {{:., _, [mod, _name]}, _, _} = node, acc -> {node, [to_module(mod) | acc]}
+        {:%, _, [mod, _]} = node, acc -> {node, [to_module(mod) | acc]}
+        node, acc -> {node, acc}
+      end)
+
+    Enum.reject(refs, &is_nil/1)
+  end
+
+  defp to_module({:__aliases__, _, parts}) when is_list(parts) do
+    if Enum.all?(parts, &is_atom/1), do: Module.concat(parts), else: nil
+  end
+
+  defp to_module(mod) when is_atom(mod), do: mod
+  defp to_module(_), do: nil
+
+  # "Elixir.Foo.Bar.beam" -> Foo.Bar; "gen_server.beam" -> :gen_server.
+  # Only names of beams that exist on disk become atoms.
+  defp module_name(path), do: path |> Path.basename(".beam") |> String.to_atom()
+
+  @doc """
   Reads the beams at `paths`. Modules without typespec debug info are
   skipped and logged.
   """
@@ -35,8 +85,14 @@ defmodule ElixirTypeMigrator.Source.Beam do
   @doc false
   @spec read(Path.t()) :: [module_ast()]
   def read(path) do
-    binary = File.read!(path)
+    do_read(path, File.read!(path))
+  rescue
+    e ->
+      Logger.debug("Skipping #{path}: #{Exception.message(e)}")
+      []
+  end
 
+  defp do_read(path, binary) do
     with {:ok, {module, _}} <- :beam_lib.chunks(binary, []),
          {:ok, types} <- Code.Typespec.fetch_types(binary),
          {:ok, specs} <- Code.Typespec.fetch_specs(binary) do
@@ -59,11 +115,16 @@ defmodule ElixirTypeMigrator.Source.Beam do
   # Specs in source order, so multi-clause specs keep their order.
   defp spec_attrs(specs) do
     specs
-    |> Enum.flat_map(fn {{name, _arity}, clauses} ->
-      for clause <- clauses do
-        quoted = name |> Code.Typespec.spec_to_quoted(clause) |> normalize()
-        attr(:spec, line(quoted), quoted)
-      end
+    |> Enum.flat_map(fn
+      {{name, _arity}, clauses} ->
+        for clause <- clauses do
+          quoted = name |> Code.Typespec.spec_to_quoted(clause) |> normalize()
+          attr(:spec, line(quoted), quoted)
+        end
+
+      # An Erlang module may spec another module's function: not its own.
+      {{_module, _name, _arity}, _clauses} ->
+        []
     end)
     |> Enum.sort_by(fn {:@, meta, _} -> meta[:line] end)
   end
