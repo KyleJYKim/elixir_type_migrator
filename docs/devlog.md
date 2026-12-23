@@ -69,3 +69,14 @@
 - Fixed: a `@spec` for only a shorter arity of a default-argument function (flow `run/1`, mint
   `decode_next/1`) was placed above the full-arity `def`, and the fork crashed. Such contracts
   are now reported as "not placed" (44 in the corpus); mint and flow now check.
+
+## v3: types from compiled code
+- Step 1, `ElixirTypeMigrator.Source.Beam`: reads `@type`s and `@spec`s from `.beam` debug info
+  (`Code.Typespec`), wraps each module in a synthetic module AST in the source parser's shape
+  (module atoms → `__aliases__`, `{:{}, _, [a, b]}` → `{a, b}`), keeps spec lines and the source
+  file. Translator and Emitter unchanged.
+- Spike on gen_stage, with the type table from gen_stage + Elixir + OTP beams: contracts with an
+  unresolved type 15 → 2 of 25, unresolved leaves 7.1% → 1.2%; `GenServer.on_start`,
+  `Enumerable.t`, `GenStage.stage` now resolve. Reading 491 beams + table: < 2 s.
+- Next: two-phase check (compile clean → read beams → annotate → recompile), `--source beam`,
+  rerun the baseline.
