@@ -214,6 +214,18 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
 
   defp subst_vars(other, _subst), do: other
 
+  # Recursion check. root_user_defined_types is the stack of definitions being
+  # expanded on the current path, innermost last, each as {module, name, arity}:
+  # a type is recursive only when that same definition is already on the stack, so
+  # A.t referring to B.t is not recursion. The module of the innermost entry is the
+  # module whose definitions are in scope (current_type_defs).
+  defp expansion_key(module, {:user_type, {name, elements}}) when is_list(elements),
+    do: {module, name, length(elements)}
+
+  defp expansion_key(module, {:user_type, name}), do: {module, name, 0}
+
+  defp current_module(stack), do: stack |> List.last() |> elem(0)
+
   defp translate_type(parsed_types) do
     replacing_definition = fn {{root_user_defined_types, defining_type}, current_type_defs,
                                whole_type_definition},
@@ -310,26 +322,16 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
            |> replacing_fun.()}
 
         {:remote_type, {{modules, def_type}, elements}} ->
-          recursive? =
-            root_user_defined_types
-            |> Enum.find_value(fn udt ->
-              case udt do
-                {:user_type, {udt_type, udt_elements}} ->
-                  udt_type == def_type and length(udt_elements) == length(elements)
+          module_to_find =
+            modules
+            |> Enum.reduce("", fn m, acc -> if acc == "", do: "#{m}", else: "#{acc}.#{m}" end)
 
-                _ ->
-                  false
-              end
-            end)
+          key = {module_to_find, def_type, length(elements)}
 
-          if recursive? do
+          if key in root_user_defined_types do
             # a recursive type becomes dynamic.
             :dynamic
           else
-            module_to_find =
-              modules
-              |> Enum.reduce("", fn m, acc -> if acc == "", do: "#{m}", else: "#{acc}.#{m}" end)
-
             type_defs_to_be_searched = whole_type_definition |> Map.get(module_to_find)
 
             found_def =
@@ -368,8 +370,7 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
 
               substituted_body = substitute_type_vars(body, params, resolved_args)
 
-              new_root_user_defined_types =
-                root_user_defined_types ++ [{:user_type, {{modules, def_type}, elements}}]
+              new_root_user_defined_types = root_user_defined_types ++ [key]
 
               {{new_root_user_defined_types, substituted_body}, type_defs_to_be_searched,
                whole_type_definition}
@@ -378,24 +379,16 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
           end
 
         {:remote_type, {modules, def_type}} ->
-          recursive? =
-            root_user_defined_types
-            |> Enum.find_value(fn udt ->
-              case udt do
-                {:user_type, udt_type} ->
-                  udt_type == def_type
-                  # _ -> false
-              end
-            end)
+          module_to_find =
+            modules
+            |> Enum.reduce("", fn m, acc -> if acc == "", do: "#{m}", else: "#{acc}.#{m}" end)
 
-          if recursive? do
+          key = {module_to_find, def_type, 0}
+
+          if key in root_user_defined_types do
             # a recursive type becomes dynamic.
             :dynamic
           else
-            module_to_find =
-              modules
-              |> Enum.reduce("", fn m, acc -> if acc == "", do: "#{m}", else: "#{acc}.#{m}" end)
-
             # Enum.map(whole_type_definition, fn {k, v} -> if k == "Cachex.Spec", do: IO.inspect(v), else: IO.inspect(k) end)
             type_defs_to_be_searched = whole_type_definition |> Map.get(module_to_find)
 
@@ -412,7 +405,7 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
             if found_type == nil do
               {:def_not_found, {modules, def_type}}
             else
-              new_root_user_defined_types = root_user_defined_types ++ [{:user_type, def_type}]
+              new_root_user_defined_types = root_user_defined_types ++ [key]
 
               {{new_root_user_defined_types, found_type}, type_defs_to_be_searched,
                whole_type_definition}
@@ -421,19 +414,10 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
           end
 
         {:user_type, {{modules, def_type}, elements}} ->
-          recursive? =
-            root_user_defined_types
-            |> Enum.find_value(fn udt ->
-              case udt do
-                {:user_type, {udt_type, udt_elements}} ->
-                  udt_type == def_type and length(udt_elements) == length(elements)
+          # Looked up in the current module's definitions, so keyed by that module.
+          key = {current_module(root_user_defined_types), def_type, length(elements)}
 
-                _ ->
-                  false
-              end
-            end)
-
-          if recursive? do
+          if key in root_user_defined_types do
             # a recursive type becomes dynamic.
             :dynamic
           else
@@ -454,8 +438,7 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
             if found_type == nil do
               {:def_not_found, {{modules, def_type}, elements}}
             else
-              new_root_user_defined_types =
-                root_user_defined_types ++ [{:user_type, {{modules, def_type}, elements}}]
+              new_root_user_defined_types = root_user_defined_types ++ [key]
 
               {{new_root_user_defined_types, found_type}, current_type_defs,
                whole_type_definition}
@@ -469,19 +452,9 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
           # name AND arity in the current module. The bare `{:user_type, def_type}` clause
           # below can never match this, because it compares by exact equality and the
           # stored def carries the type variable (`t(x)`), not the call's argument.
-          recursive? =
-            root_user_defined_types
-            |> Enum.find_value(fn udt ->
-              case udt do
-                {:user_type, {udt_type, udt_elements}} ->
-                  udt_type == def_type and length(udt_elements) == length(elements)
+          key = {current_module(root_user_defined_types), def_type, length(elements)}
 
-                _ ->
-                  false
-              end
-            end)
-
-          if recursive? do
+          if key in root_user_defined_types do
             # a recursive type becomes dynamic.
             :dynamic
           else
@@ -508,8 +481,7 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
               # instead of leaving `x` to fall through to dynamic().
               substituted_body = substitute_type_vars(body, params, elements)
 
-              new_root_user_defined_types =
-                root_user_defined_types ++ [{:user_type, {def_type, elements}}]
+              new_root_user_defined_types = root_user_defined_types ++ [key]
 
               {{new_root_user_defined_types, substituted_body}, current_type_defs,
                whole_type_definition}
@@ -518,17 +490,9 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
           end
 
         {:user_type, def_type} ->
-          recursive? =
-            root_user_defined_types
-            |> Enum.find_value(fn udt ->
-              case udt do
-                {:user_type, udt_type} ->
-                  udt_type == def_type
-                  # _ -> false
-              end
-            end)
+          key = {current_module(root_user_defined_types), def_type, 0}
 
-          if recursive? do
+          if key in root_user_defined_types do
             # a recursive type becomes dynamic.
             :dynamic
           else
@@ -541,7 +505,7 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
             if found_type == nil do
               {:def_not_found, def_type}
             else
-              new_root_user_defined_types = root_user_defined_types ++ [{:user_type, def_type}]
+              new_root_user_defined_types = root_user_defined_types ++ [key]
 
               {{new_root_user_defined_types, found_type}, current_type_defs,
                whole_type_definition}
@@ -588,7 +552,8 @@ defmodule ElixirTypeMigrator.Translator.TypeTranslator do
               end
 
             {user_defined_type,
-             {{[user_defined_type], defining_type}, type_defs, current_translated_types}
+             {{[expansion_key(module, user_defined_type)], defining_type}, type_defs,
+              current_translated_types}
              |> replacing_definition.(replacing_definition)}
           end)
 

@@ -38,6 +38,59 @@ defmodule ElixirTypeMigrator.EmitterTest do
     end
   end
 
+  describe "recursion is per definition: {module, name, arity}" do
+    test "a same-named type in another module is not recursion" do
+      source = """
+      defmodule B do
+        @type t :: integer()
+        @type p(x) :: {x}
+      end
+
+      defmodule A do
+        @type t :: B.t() | :a
+        @type p(x) :: B.p(x) | :a
+        @spec f(t()) :: :ok
+        @spec g(p(atom())) :: :ok
+      end
+      """
+
+      assert [{"f", "(integer() or :a -> :ok)"}, {"g", "({atom()} or :a -> :ok)"}] =
+               forms(source)
+    end
+
+    test "a type referring to itself stays dynamic()" do
+      source = """
+      defmodule A do
+        @type tree :: {integer(), [tree()]}
+        @type rtree(x) :: {x, [A.rtree(x)]}
+        @spec f(tree()) :: :ok
+        @spec g(rtree(atom())) :: :ok
+      end
+      """
+
+      assert [
+               {"f",
+                "({integer(), empty_list() or non_empty_list(dynamic(), empty_list())} -> :ok)"},
+               {"g", "({atom(), empty_list() or non_empty_list(dynamic(), empty_list())} -> :ok)"}
+             ] = forms(source)
+    end
+
+    test "a cycle through parameterised remote types stays dynamic() and terminates" do
+      # B.s -> C.r -> B.s never passes back through A.t, the type being defined.
+      source = """
+      defmodule B, do: @type(s(x) :: C.r(x) | x)
+      defmodule C, do: @type(r(x) :: {B.s(x)})
+
+      defmodule A do
+        @type t :: B.s(integer())
+        @spec f(t()) :: :ok
+      end
+      """
+
+      assert [{"f", "({dynamic()} or integer() -> :ok)"}] = forms(source)
+    end
+  end
+
   describe "gradual leaf counts" do
     defp counts(source) do
       {:ok, ast} = Source.parse(source)

@@ -30,11 +30,11 @@
       "contracts": 172,
       "dynamic_bodies": 77,
       "findings": 71,
-      "gradual": 2210,
+      "gradual": 2226,
       "gradual_contracts": 146,
-      "leaves": 13594,
+      "leaves": 14644,
       "name": "ecto",
-      "seconds": 6,
+      "seconds": 5,
       "skipped": 3,
       "status": "ok",
       "tag": "v3.15.0"
@@ -43,11 +43,11 @@
       "contracts": 34,
       "dynamic_bodies": 2,
       "findings": 20,
-      "gradual": 448,
+      "gradual": 402,
       "gradual_contracts": 26,
-      "leaves": 3421,
+      "leaves": 3835,
       "name": "flow",
-      "seconds": 2,
+      "seconds": 3,
       "skipped": 1,
       "status": "ok",
       "tag": "v1.2.4"
@@ -69,9 +69,9 @@
       "contracts": 22,
       "dynamic_bodies": 3,
       "findings": 3,
-      "gradual": 155,
+      "gradual": 163,
       "gradual_contracts": 22,
-      "leaves": 333,
+      "leaves": 342,
       "name": "jason",
       "seconds": 14,
       "skipped": 0,
@@ -80,13 +80,13 @@
     },
     {
       "contracts": 110,
-      "dynamic_bodies": 22,
+      "dynamic_bodies": 25,
       "findings": 53,
       "gradual": 674,
       "gradual_contracts": 105,
       "leaves": 2005,
       "name": "mint",
-      "seconds": 18,
+      "seconds": 19,
       "skipped": 1,
       "status": "ok",
       "tag": "v1.11.0"
@@ -132,7 +132,7 @@
     }
   ],
   "meta": {
-    "date": "2026-12-23",
+    "date": "2026-12-30",
     "fork": "6c6ab0e6e244",
     "translator_version": "1.0.0"
   }
