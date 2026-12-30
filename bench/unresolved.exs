@@ -92,12 +92,19 @@ defmodule Unresolved do
   defp label({:def_not_found, {name, args}}, m) when is_list(args),
     do: %{kind: "local", type: "#{m}: #{name}/#{length(args)}"}
 
+  # iolist() expands one level and leaves its inner iolist raw (__last_iolist__
+  # in Utils.parse/2), so that leaf is the recursion cut-off, not a missing type.
+  # iolist is built in, so no module can define its own.
+  defp label({:def_not_found, :iolist}, _m), do: %{kind: "recursive", type: "iolist()"}
+
   defp label({:def_not_found, name}, m), do: %{kind: "local", type: "#{m}: #{name}()"}
 
   defp label({:struct, {name, []}}, _m),
     do: %{kind: "struct without fields", type: "%#{inspect_name(name)}{}"}
 
   defp label(:dynamic, _m), do: %{kind: "recursive or var", type: "dynamic"}
+  # An Erlang record, translated as dynamic(tuple()) (Utils.translate/2).
+  defp label({:dynamic, :tuple}, _m), do: %{kind: "Erlang record", type: "dynamic(tuple())"}
   defp label({:dynamic, _}, _m), do: %{kind: "written dynamic()", type: "dynamic(...)"}
   defp label(other, _m), do: %{kind: "other", type: inspect(other, limit: 6)}
 

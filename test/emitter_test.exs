@@ -109,6 +109,18 @@ defmodule ElixirTypeMigrator.EmitterTest do
                counts("defmodule A, do: @spec f(atom()) :: {:ok, Remote.t()} | Remote.t()")
     end
 
+    test "negative integer literals are resolved, not a local type -/1" do
+      source = """
+      defmodule A do
+        @type sign :: 1 | -1
+        @spec f(sign()) :: :ok
+        @spec g(-5..-1) :: :ok
+      end
+      """
+
+      assert [{"f", {0, 3}}, {"g", {0, 2}}] = counts(source)
+    end
+
     test "resolve local types before counting" do
       source = """
       defmodule A do

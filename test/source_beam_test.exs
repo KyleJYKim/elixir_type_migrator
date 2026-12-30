@@ -15,6 +15,9 @@ defmodule ElixirTypeMigrator.SourceBeamTest do
 
     @spec port(:inet.port_number()) :: [opt: boolean()]
     def port(_), do: []
+
+    @spec host(:inet.hostname()) :: :inet.hostent()
+    def host(_), do: nil
   end
   """
 
@@ -60,7 +63,7 @@ defmodule ElixirTypeMigrator.SourceBeamTest do
     from_source = forms([parsed], [parsed])
 
     # Same contracts, on the same lines, as reading the source.
-    assert Enum.map(from_beam, &elem(&1, 1)) == [[5], [8]]
+    assert Enum.map(from_beam, &elem(&1, 1)) == [[5], [8], [11]]
     assert from_beam == from_source
   end
 
@@ -71,7 +74,7 @@ defmodule ElixirTypeMigrator.SourceBeamTest do
     stdlib = Enum.map([:kernel, :stdlib], &Path.join(:code.lib_dir(&1), "ebin"))
     deps = Source.Beam.beam_files([elixir | stdlib]) |> Source.Beam.read_all()
 
-    assert [{"fetch", _, fetch}, {"port", _, port}] =
+    assert [{"fetch", _, fetch}, {"port", _, port}, {"host", _, host}] =
              forms([ast], [ast | Enum.map(deps, & &1.ast)])
 
     # String.t() and URI.t() resolve from Elixir's beams...
@@ -79,6 +82,10 @@ defmodule ElixirTypeMigrator.SourceBeamTest do
     assert fetch =~ ":__struct__ => :\"Elixir.URI\""
     # ...and :inet.port_number() from OTP's.
     assert port =~ "(integer() ->"
+    # Erlang's string() is a charlist; a record(:hostent) is a tuple whose fields
+    # typespecs do not carry, so tuple() here in the return.
+    assert host ==
+             "(atom() or empty_list() or non_empty_list(integer(), empty_list()) -> tuple())"
   end
 
   test "normalizes module atoms and 2-tuples to the source parser's shapes" do
