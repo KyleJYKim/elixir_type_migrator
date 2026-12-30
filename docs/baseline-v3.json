@@ -8,7 +8,7 @@
       "gradual_contracts": 5,
       "leaves": 1520,
       "name": "broadway",
-      "seconds": 8,
+      "seconds": 10,
       "skipped": 0,
       "status": "ok",
       "tag": "v1.3.1"
@@ -21,7 +21,7 @@
       "gradual_contracts": 1,
       "leaves": 1098,
       "name": "decimal",
-      "seconds": 13,
+      "seconds": 14,
       "skipped": 0,
       "status": "ok",
       "tag": "v3.2.0"
@@ -30,7 +30,7 @@
       "contracts": 173,
       "dynamic_bodies": 157,
       "findings": 64,
-      "gradual": 1667,
+      "gradual": 1669,
       "gradual_contracts": 120,
       "leaves": 31022,
       "name": "ecto",
@@ -47,7 +47,7 @@
       "gradual_contracts": 25,
       "leaves": 4731,
       "name": "flow",
-      "seconds": 8,
+      "seconds": 9,
       "skipped": 1,
       "status": "ok",
       "tag": "v1.2.4"
@@ -60,7 +60,7 @@
       "gradual_contracts": 2,
       "leaves": 704,
       "name": "gen_stage",
-      "seconds": 8,
+      "seconds": 7,
       "skipped": 0,
       "status": "ok",
       "tag": "v1.3.2"
@@ -73,7 +73,7 @@
       "gradual_contracts": 21,
       "leaves": 809,
       "name": "jason",
-      "seconds": 16,
+      "seconds": 17,
       "skipped": 2,
       "status": "ok",
       "tag": "v1.4.5"
@@ -86,7 +86,7 @@
       "gradual_contracts": 9,
       "leaves": 15570,
       "name": "mint",
-      "seconds": 24,
+      "seconds": 26,
       "skipped": 1,
       "status": "ok",
       "tag": "v1.11.0"
@@ -99,7 +99,7 @@
       "gradual_contracts": 1,
       "leaves": 109,
       "name": "nimble_options",
-      "seconds": 17,
+      "seconds": 18,
       "skipped": 0,
       "status": "ok",
       "tag": "v1.2.0"

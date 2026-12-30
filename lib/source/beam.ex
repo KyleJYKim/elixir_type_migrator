@@ -118,7 +118,12 @@ defmodule ElixirTypeMigrator.Source.Beam do
     |> Enum.flat_map(fn
       {{name, _arity}, clauses} ->
         for clause <- clauses do
-          quoted = name |> Code.Typespec.spec_to_quoted(clause) |> normalize()
+          quoted =
+            name
+            |> Code.Typespec.spec_to_quoted(clause)
+            |> normalize()
+            |> restore_type_variables()
+
           attr(:spec, line(quoted), quoted)
         end
 
@@ -128,6 +133,46 @@ defmodule ElixirTypeMigrator.Source.Beam do
     end)
     |> Enum.sort_by(fn {:@, meta, _} -> meta[:line] end)
   end
+
+  @doc """
+  Puts back the `var` constraints the compiler drops: `@spec f(t(d)) :: t(d)
+  when d: var` is stored with a bare type variable `d` and no constraint. In a
+  quoted beam spec a local type always has an argument list (`t()`), so every
+  bare name not already constrained is a type variable and gets `name: var`.
+  """
+  @spec restore_type_variables(Macro.t()) :: Macro.t()
+  def restore_type_variables({:when, meta, [spec, constraints]}) do
+    case free_variables(spec, constraints) do
+      [] -> {:when, meta, [spec, constraints]}
+      vars -> {:when, meta, [spec, constraints ++ var_constraints(vars)]}
+    end
+  end
+
+  # The new `when` node takes the spec's meta, so the spec keeps its line.
+  def restore_type_variables({_, meta, _} = spec) do
+    case free_variables(spec, []) do
+      [] -> spec
+      vars -> {:when, meta, [spec, var_constraints(vars)]}
+    end
+  end
+
+  defp free_variables(spec, constraints) do
+    {_, vars} =
+      Macro.prewalk([spec | Keyword.values(constraints)], [], fn
+        {name, _, context} = node, acc when is_atom(name) and is_atom(context) ->
+          {node, [name | acc]}
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    vars
+    |> Enum.reverse()
+    |> Enum.uniq()
+    |> Enum.reject(&(&1 in [:_, :...] or Keyword.has_key?(constraints, &1)))
+  end
+
+  defp var_constraints(vars), do: Enum.map(vars, &{&1, {:var, [], nil}})
 
   defp attr(kind, line, quoted), do: {:@, [line: line], [{kind, [line: line], [quoted]}]}
 
