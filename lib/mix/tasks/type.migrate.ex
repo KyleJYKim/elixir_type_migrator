@@ -160,8 +160,9 @@ defmodule Mix.Tasks.Type.Migrate do
         :bright,
         "Dynamic bodies",
         :reset,
-        " (the body's inferred return type is dynamic(); the fork's strict return" <>
-          " check rejects it, though dynamic() is compatible with the contract):"
+        " (the body's inferred return type is gradual and compatible with the contract," <>
+          " dynamic() or dynamic(X) with X overlapping it; the fork's strict return check" <>
+          " rejects it):"
       ])
 
       Enum.each(dynamic, fn w ->
