@@ -25,8 +25,12 @@ Status: **pre-alpha** — see [docs/SPEC.md](docs/SPEC.md) for the v1 plan.
 
 ```sh
 TYPE_MIGRATOR_ELIXIR_BIN=/path/to/elixir/bin mix type.migrate path/to/project
-mix type.migrate path/to/project --translate-only   # no fork needed
+mix type.migrate path/to/project --source source --translate-only   # no fork needed
 ```
+
+By default the project is compiled once with the fork and its specs and types are read from
+the `.beam` files (v3), so types from dependencies, Elixir and OTP resolve. `--source source`
+reads the `.ex` files instead (v1).
 
 See `mix help type.migrate` for the options.
 

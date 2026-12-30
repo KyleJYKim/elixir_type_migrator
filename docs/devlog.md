@@ -69,3 +69,58 @@
 - Fixed: a `@spec` for only a shorter arity of a default-argument function (flow `run/1`, mint
   `decode_next/1`) was placed above the full-arity `def`, and the fork crashed. Such contracts
   are now reported as "not placed" (44 in the corpus); mint and flow now check.
+
+## v3: types from compiled code
+- Step 1, `ElixirTypeMigrator.Source.Beam`: reads `@type`s and `@spec`s from `.beam` debug info
+  (`Code.Typespec`), wraps each module in a synthetic module AST in the source parser's shape
+  (module atoms → `__aliases__`, `{:{}, _, [a, b]}` → `{a, b}`), keeps spec lines and the source
+  file. Translator and Emitter unchanged.
+- Spike on gen_stage, with the type table from gen_stage + Elixir + OTP beams: contracts with an
+  unresolved type 15 → 2 of 25, unresolved leaves 7.1% → 1.2%; `GenServer.on_start`,
+  `Enumerable.t`, `GenStage.stage` now resolve. Reading 491 beams + table: < 2 s.
+- Next: two-phase check (compile clean → read beams → annotate → recompile), `--source beam`,
+  rerun the baseline.
+- Step 2 (2026-12-23), `migrate(dir, source: :beam)` / `mix type.migrate --source beam`:
+  `Checker.check_compiled` compiles the project once with the fork, reads its beams plus the
+  closure of types they refer to (deps, Elixir, OTP), annotates, recompiles. Warnings from
+  dependencies are excluded (5 of the first v1 baseline's 205 findings came from deps).
+  `bench/baseline.exs --source beam` writes `docs/baseline-v3.*`, compared with v1.
+- `bench/unresolved.exs` (2026-12-28): labels every gradual leaf, v1 and v3 (remote, local,
+  struct without fields, recursive or var, Erlang record, ...), via
+  `Emitter.process(:gradual_leaves, ...)` on the same pipeline as the annotations.
+- Fixed (2026-12-30): the recursion check compared type names only, so a same-named type in
+  another module (`B.t` inside `A.t`) counted as recursion, and the cycle `B.s → C.r → B.s`
+  hung. It now compares `{module, name, arity}`. v3 gradual leaves 6238 → 4306.
+- Translated: `iodata()`, negative integer literals (`-1`), Erlang `string()` (charlist) and
+  `record(:name)` (`dynamic(tuple())` in arguments, `tuple()` in returns; the fork has no
+  record forms).
+- Fork patch `0002`: a return that is not a subtype of the contract but is gradual and
+  compatible with it (`dynamic(X)`, X overlapping the contract) is reported as "only
+  dynamically compatible", counted as a dynamic body; disjoint returns stay findings.
+- Fixed: `when` constraints that refer to other constraints (`Flow.Window.trigger`'s
+  `trigger_fun → trigger_fun_return → acc`) were left as unknown local types, and a constraint
+  inside a tuple, list or function argument was never substituted. Constraint definitions are
+  now resolved transitively (a constraint reaching itself stays `dynamic()`).
+- Settled:
+  - Recursive types stay `dynamic()`: a thesis decision; recursion is open research.
+  - `when x: var` → `dynamic()` is intended (Elixir docs; agreed with Castagna), not unresolved.
+  - v3 translates the spec as compiled: the protocol-generated `@type t :: term()` and a
+    fieldless `%Struct{}` (stored with every field `term()`) translate exactly.
+- mint's 57 v3 findings: 44 from struct fields typed `term()` (fieldless `%S{}`, true against
+  the compiled spec), 6 from `Frame.encode(tuple())` (spec wider than the body), 6 genuine spec
+  inconsistencies (a `put_new` spec written above `put_new_lazy`; `Negotiate.upgrade`,
+  `Util.inet_opts` and `HTTP.connect` disagreeing with their callees), 1 fork imprecision
+  (`1 + :queue.len(...)` inferred `float() or integer()`).
+- Step 4: beam is the default source for `migrate/2` and `mix type.migrate`; `--source source`
+  keeps v1 (and `--source source --translate-only` needs no fork). 98 tests pass (93 without
+  the fork).
+- v1 → v3 on the corpus: contracts with an unresolved type 84.5% → 53.4%, unresolved leaves
+  14.1% → 4.3%, findings 75 → 145, dynamic bodies 317 → 366. Both SPEC §6 success criteria met.
+  What stays gradual in v3 is mostly recursion (incl. the one-level `iolist` cut-off), type
+  variables and 4 records.
+- Fixed: `Code.Typespec.spec_to_quoted/2` restores `when d: var` for type variables, except
+  one used only as a local type's parameter (`t(d)`: its `collect_vars/1` has no `user_type`
+  clause; seen on Elixir 1.19.5, 1.20.5, 1.21.0-dev). The bare `d` was read as an unknown local
+  type (still `dynamic()`; 58 ecto leaves the bench labelled "other"). `Source.Beam` now puts
+  the constraint back. The baseline text now defines dynamic bodies as gradual returns
+  compatible with the contract (`dynamic()` or `dynamic(X)` overlapping it).

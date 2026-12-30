@@ -158,6 +158,11 @@ defmodule ElixirTypeMigrator.Translator.Utils do
       {:charlist, _, param} when param == [] or param == nil ->
         {:list, [], [{:char, [], []}]} |> parse(current_module)
 
+      # Erlang's built-in string() is [char()], i.e. Elixir's charlist(); it reaches
+      # the translator through OTP types read from beams, e.g. :inet.hostname().
+      {:string, _, param} when param == [] or param == nil ->
+        {:charlist, [], []} |> parse(current_module)
+
       {:nonempty_charlist, _, param} when param == [] or param == nil ->
         {:nonempty_list, [], [{:char, [], []}]} |> parse(current_module)
 
@@ -173,6 +178,7 @@ defmodule ElixirTypeMigrator.Translator.Utils do
       # iolist will not expand more than once since translation is to only display..., or not even once is necessary.
       {:iodata, _, param} when param == [] or param == nil ->
         {:|, [], [{:iolist, [], []}, {:binary, [], []}]}
+        |> parse(current_module)
 
       {:iolist, _, param} when param == [] or param == nil ->
         {:maybe_improper_list, [],
@@ -327,6 +333,13 @@ defmodule ElixirTypeMigrator.Translator.Utils do
       {type1, type2} ->
         {type1 |> parse(current_module), type2 |> parse(current_module)}
 
+      # Erlang record type, record(:name) or record(:name, field: type), from OTP
+      # beams, e.g. :inet.hostent(). A record is a tuple tagged with its name, but
+      # the field types live in the record definition, which typespecs do not
+      # carry. Marked here and translated to a gradual tuple (see translate/2).
+      {:record, _, [name | _]} when is_atom(name) ->
+        {:__record__, [], [name]}
+
       {type, _, elements} when is_list(elements) ->
         {type, [], elements |> Enum.map(fn type -> type |> parse(current_module) end)}
 
@@ -342,6 +355,12 @@ defmodule ElixirTypeMigrator.Translator.Utils do
       # Type | Type
       {:|, _, [left, right]} ->
         {:union, {left |> translate_fun.(), right |> translate_fun.()}}
+
+      # Erlang record (see parse/2): its precise type is the open tuple {:name, ...},
+      # which @assert_type_form cannot express yet, so it stays partly unresolved:
+      # dynamic(tuple()) in arguments, tuple() in returns.
+      {:__record__, _, [name]} when is_atom(name) ->
+        {:dynamic, :tuple}
 
       # {Type} (Tuple)
       # {:{}, _, elements} when is_list(elements) -> {:tuple, elements |> Enum.reduce([], fn elem, acc -> acc ++ [elem |> translate_fun.()] end)}
@@ -470,6 +489,10 @@ defmodule ElixirTypeMigrator.Translator.Utils do
       # n (integer singleton types)
       digit when is_integer(digit) ->
         {:interval, {digit, digit}}
+
+      # -n is parsed to {:-, [], [n]}
+      {:-, _, [digit]} when is_integer(digit) ->
+        {:interval, {-digit, -digit}}
 
       # :k (atom singleton types)
       atom when is_atom(atom) ->

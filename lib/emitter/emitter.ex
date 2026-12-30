@@ -53,6 +53,21 @@ defmodule ElixirTypeMigrator.Emitter do
     |> descrize_elixir_types_in_string
   end
 
+  # The gradual leaves themselves, per contract, for reporting what stayed
+  # unresolved: [{lines, {module, function}, [leaf]}]. Same pipeline as
+  # :descrize_assert, so the leaves are exactly the ones it counts.
+  def process(:gradual_leaves, {alias_info, translated_specs}, user_types)
+      when is_list(alias_info) and is_list(translated_specs) and is_map(user_types) do
+    translated_specs
+    |> replace_user_types(alias_info, user_types)
+    |> group_by_notation
+    |> replace_type_variables
+    |> Enum.map(fn [{_, name, _, _} | _] = group ->
+      lines = Enum.map(group, fn {line, _, _, _} -> line end)
+      {lines, name, Enum.flat_map(group, fn {_, _, ins, out} -> gradual_leaves([out | ins]) end)}
+    end)
+  end
+
   defp replace_user_types(translated_spec_list, alias_info, user_type_map) do
     replacing = fn {type, current_module_name}, replacing_fun ->
       replacing_fun = &replacing_fun.({&1, current_module_name}, replacing_fun)
@@ -760,6 +775,8 @@ defmodule ElixirTypeMigrator.Emitter do
             case type do
               {:guard_type_var, var} -> guards[var]
               {type1, type2} -> {type1 |> replacer_fun.(), type2 |> replacer_fun.()}
+              # tuple elements and function arguments are lists
+              list when is_list(list) -> Enum.map(list, replacer_fun)
               _ -> type
             end
           end
@@ -1232,6 +1249,36 @@ defmodule ElixirTypeMigrator.Emitter do
 
   # :dynamic, {:def_not_found, _} and anything else the renderer widens.
   def leaves(_), do: {1, 1}
+
+  # The leaves leaves/1 counts as gradual, in the same cases.
+  @doc false
+  def gradual_leaves(types) when is_list(types), do: Enum.flat_map(types, &gradual_leaves/1)
+  def gradual_leaves({:union, {l, r}}), do: gradual_leaves([l, r])
+  def gradual_leaves({:fun, {:all_arity, out}}), do: gradual_leaves(out)
+  def gradual_leaves({:fun, {ins, out}}), do: gradual_leaves([out | ins])
+  def gradual_leaves({:non_empty_list, {c, t}}), do: gradual_leaves([c, t])
+  def gradual_leaves({:tuple, types}), do: gradual_leaves(types)
+  def gradual_leaves({:struct, {:__struct_top__, _}}), do: []
+  def gradual_leaves({:struct, {_name, []}} = leaf), do: [leaf]
+
+  def gradual_leaves({:struct, {_name, fields}}),
+    do: fields |> Enum.flat_map(&Tuple.to_list/1) |> gradual_leaves()
+
+  def gradual_leaves({:closed_map, fields}),
+    do: fields |> Enum.flat_map(&Tuple.to_list/1) |> gradual_leaves()
+
+  def gradual_leaves({:if_set, type}), do: gradual_leaves(type)
+  def gradual_leaves(:...), do: []
+  def gradual_leaves({:dynamic, _} = leaf), do: [leaf]
+  def gradual_leaves({:interval, _}), do: []
+  def gradual_leaves({:atom, _}), do: []
+
+  def gradual_leaves(leaf) do
+    case leaves(leaf) do
+      {0, _} -> []
+      _ -> [leaf]
+    end
+  end
 
   defp add({g1, t1}, {g2, t2}), do: {g1 + g2, t1 + t2}
 

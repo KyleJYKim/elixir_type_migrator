@@ -137,16 +137,122 @@ defmodule ElixirTypeMigrator do
 
   @doc """
   Translates the project's specs and checks the project against them.
-  See `ElixirTypeMigrator.Checker.check/3` for the options.
+  See `ElixirTypeMigrator.Checker.check/3` for the options, plus:
+
+    * `:source` - where specs and types are read from: `:beam` (default, v3:
+      the compiled project, so types from dependencies, Elixir and OTP resolve)
+      or `:source` (v1: the project's `.ex` files, no build needed to translate)
   """
   @spec migrate(Path.t(), keyword()) ::
           {:ok, [Checker.annotation()], [Checker.warning()]} | {:error, String.t(), String.t()}
   def migrate(project_dir, opts \\ []) do
-    annotations = annotations(project_dir)
+    case Keyword.get(opts, :source, :beam) do
+      :beam ->
+        Checker.check_compiled(project_dir, &beam_annotations/1, opts)
 
-    with {:ok, warnings} <- Checker.check(project_dir, annotations, opts) do
-      {:ok, annotations, warnings}
+      :source ->
+        annotations = annotations(project_dir)
+
+        with {:ok, warnings} <- Checker.check(project_dir, annotations, opts) do
+          {:ok, annotations, warnings}
+        end
     end
+  end
+
+  @doc """
+  v3: the annotations of a project compiled at `build` (see
+  `ElixirTypeMigrator.Checker.check_compiled/3`), read from its `.beam` files.
+
+  The type table holds the project's modules and every module their types
+  refer to, from its dependencies, the fork's Elixir and OTP. A contract is
+  placed only where the source line really holds its `@spec`; one generated
+  by a macro has no such line and is reported as not placed.
+  """
+  @spec beam_annotations(Checker.build()) :: [Checker.annotation()]
+  def beam_annotations(%{work_dir: work_dir, env: env, elixir_bin: elixir_bin}) do
+    work_dir = Path.expand(work_dir)
+    lib = Path.join([work_dir, "_build", env, "lib"])
+    deps = MapSet.new(File.ls(Path.join(work_dir, "deps")) |> elem_or([]))
+    ebins = Path.wildcard(Path.join(lib, "*/ebin"))
+    own_ebins = Enum.reject(ebins, &MapSet.member?(deps, &1 |> Path.dirname() |> Path.basename()))
+
+    elixir = Path.wildcard(Path.join([elixir_bin, "..", "lib", "*", "ebin"]))
+    otp = Path.wildcard(Path.join(:code.root_dir(), "lib/*/ebin"))
+
+    own = own_ebins |> Source.Beam.beam_files() |> Source.Beam.read_all()
+    table = Source.Beam.read_closure(own, ebins ++ elixir ++ otp)
+    types = TypeTranslator.process(Enum.map(table, & &1.ast))
+
+    roots = Enum.uniq([work_dir, physical_path(work_dir)])
+    Enum.flat_map(own, &module_annotations(&1, types, roots))
+  end
+
+  # The path with symlinks resolved (macOS: /var/folders is /private/var/folders);
+  # the compiler may record either spelling in a beam.
+  defp physical_path(dir) do
+    case System.cmd("pwd", ["-P"], cd: dir, stderr_to_stdout: true) do
+      {path, 0} -> String.trim(path)
+      _ -> dir
+    end
+  end
+
+  defp elem_or({:ok, value}, _default), do: value
+  defp elem_or(_, default), do: default
+
+  defp module_annotations(%{source: source, ast: ast}, types, roots) do
+    file =
+      source &&
+        Enum.find_value(roots, fn root ->
+          relative = Path.relative_to(source, root)
+          if Path.type(relative) == :relative, do: relative
+        end)
+
+    with true <- is_binary(file),
+         source = Path.join(hd(roots), file),
+         {:ok, text} <- File.read(source),
+         {:ok, source_ast} <- Source.parse(text, file) do
+      lines = String.split(text, "\n")
+      {specs, defs} = arities(source_ast)
+
+      ast
+      |> SpecTranslator.process()
+      |> then(&Emitter.process(:descrize_assert, &1, types))
+      # Specs Elixir writes itself, e.g. __impl__/1 for every defimpl.
+      |> Enum.reject(fn {_, {_, function}, _, _} -> generated?(function) end)
+      |> Enum.map(fn {spec_lines, {module, function}, form, {gradual, leaves}} ->
+        line = Enum.min(spec_lines)
+
+        %{
+          file: file,
+          line: line,
+          module: module,
+          function: function,
+          form: form,
+          gradual: gradual,
+          leaves: leaves,
+          skipped:
+            placement_reason(lines, spec_lines, function) ||
+              skip_reason(spec_lines, function, specs, defs)
+        }
+      end)
+    else
+      # Compiled from outside the project (or no source): nothing to place.
+      _ -> []
+    end
+  end
+
+  defp generated?(function),
+    do: String.starts_with?(function, "__") and String.ends_with?(function, "__")
+
+  # Every spec line must hold `@spec function(`: a macro-generated spec points
+  # at a line of the module that is not its own.
+  defp placement_reason(lines, spec_lines, function) do
+    # Not \b: a name may end in ? or !, after which \b never matches.
+    pattern = ~r/@spec\s+#{Regex.escape(function)}(?![\w?!])/
+
+    if Enum.all?(spec_lines, &(Enum.at(lines, &1 - 1, "") =~ pattern)),
+      do: nil,
+      else: "no @spec for #{function} on its line (generated by a macro?)"
   end
 
   @input_module "ElixirTypeMigrator.Input"

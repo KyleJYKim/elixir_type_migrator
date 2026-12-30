@@ -127,9 +127,43 @@ defmodule ElixirTypeMigrator.CheckerTest do
 
       assert [%{kind: :dynamic_body}] = Checker.parse_warnings(output)
 
-      # A narrower dynamic(...) still says something about the body: a finding.
+      # Without patch 0002 a narrower dynamic(...) cannot be told apart: a finding.
       narrower = String.replace(output, "    dynamic()\n", "    dynamic(:error)\n")
       assert [%{kind: :finding}] = Checker.parse_warnings(narrower)
+    end
+
+    test "marks a return the fork reports as only dynamically compatible as :dynamic_body" do
+      # deploy/patches/0002: a dynamic(X) body not disjoint from the contract.
+      output = """
+          warning: asserted return type is only dynamically compatible with the function body:
+
+              DateTime.from_unix!(ms, :millisecond)
+
+          the inferred return type is:
+
+              dynamic(%DateTime{})
+
+          but @assert_type expects:
+
+              %DateTime{year: integer()}
+
+          type warning found at:
+          │
+       12 │   def to_datetime(ms), do: DateTime.from_unix!(ms, :millisecond)
+          │       ~
+          │
+          └─ lib/ecto/uuid.ex:12:7: Ecto.UUID.to_datetime/1
+      """
+
+      assert [%{kind: :dynamic_body}] = Checker.parse_warnings(output)
+
+      # The same body disjoint from the contract stays a mismatch: a finding.
+      disjoint =
+        output
+        |> String.replace("is only dynamically compatible with", "does not match")
+        |> String.replace("%DateTime{year: integer()}", ":ok")
+
+      assert [%{kind: :finding}] = Checker.parse_warnings(disjoint)
     end
   end
 
