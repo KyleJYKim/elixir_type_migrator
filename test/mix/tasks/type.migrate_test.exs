@@ -4,8 +4,11 @@ defmodule Mix.Tasks.Type.MigrateTest do
 
   @demo "test/fixtures/projects/demo"
 
-  test "--translate-only lists each translation without compiling" do
-    out = capture_io(fn -> Mix.Tasks.Type.Migrate.run([@demo, "--translate-only"]) end)
+  test "--source source --translate-only lists each translation without compiling" do
+    out =
+      capture_io(fn ->
+        Mix.Tasks.Type.Migrate.run([@demo, "--source", "source", "--translate-only"])
+      end)
 
     assert out =~ "Translated 5 specs in 1 files."
     assert out =~ "lib/demo.ex:11  Demo.ok  (atom() -> :ok)"
@@ -18,8 +21,12 @@ defmodule Mix.Tasks.Type.MigrateTest do
   @tag :fork
   @tag :tmp_dir
   @tag timeout: 300_000
-  test "lists each warning with its function, contract and message", %{tmp_dir: dir} do
-    out = capture_io(fn -> Mix.Tasks.Type.Migrate.run([@demo, "--work-dir", dir]) end)
+  test "--source source lists each warning with its function, contract and message",
+       %{tmp_dir: dir} do
+    out =
+      capture_io(fn ->
+        Mix.Tasks.Type.Migrate.run([@demo, "--source", "source", "--work-dir", dir])
+      end)
 
     assert out =~ "Demo.ok/1  lib/demo.ex:12"
     assert out =~ "contract: @assert_type_form (atom() -> :ok)"
@@ -34,11 +41,8 @@ defmodule Mix.Tasks.Type.MigrateTest do
   @tag :fork
   @tag :tmp_dir
   @tag timeout: 300_000
-  test "--source beam reads the compiled project", %{tmp_dir: dir} do
-    out =
-      capture_io(fn ->
-        Mix.Tasks.Type.Migrate.run([@demo, "--source", "beam", "--work-dir", dir])
-      end)
+  test "by default reads the compiled project", %{tmp_dir: dir} do
+    out = capture_io(fn -> Mix.Tasks.Type.Migrate.run([@demo, "--work-dir", dir]) end)
 
     assert out =~ "reading its typespecs from the beams"
 
@@ -49,7 +53,7 @@ defmodule Mix.Tasks.Type.MigrateTest do
   end
 
   test "--source rejects anything but source or beam" do
-    assert_raise Mix.Error, ~r/--source must be source or beam/, fn ->
+    assert_raise Mix.Error, ~r/--source must be beam or source/, fn ->
       Mix.Tasks.Type.Migrate.run([@demo, "--source", "dll"])
     end
   end

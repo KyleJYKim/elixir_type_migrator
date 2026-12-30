@@ -8,9 +8,9 @@ defmodule ElixirTypeMigrator.MigrateBeamTest do
 
   @demo "test/fixtures/projects/demo"
 
-  test "translates from beams, where types defined elsewhere resolve", %{tmp_dir: dir} do
-    assert {:ok, annotations, warnings} =
-             ElixirTypeMigrator.migrate(@demo, source: :beam, work_dir: dir)
+  test "by default translates from beams, where types defined elsewhere resolve",
+       %{tmp_dir: dir} do
+    assert {:ok, annotations, warnings} = ElixirTypeMigrator.migrate(@demo, work_dir: dir)
 
     assert [
              %{function: "double", line: 4, form: "(integer() -> integer())"},

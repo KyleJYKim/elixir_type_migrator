@@ -139,14 +139,14 @@ defmodule ElixirTypeMigrator do
   Translates the project's specs and checks the project against them.
   See `ElixirTypeMigrator.Checker.check/3` for the options, plus:
 
-    * `:source` - where specs and types are read from: `:source` (default,
-      v1: the project's `.ex` files) or `:beam` (v3: the compiled project, so
-      types from dependencies, Elixir and OTP resolve)
+    * `:source` - where specs and types are read from: `:beam` (default, v3:
+      the compiled project, so types from dependencies, Elixir and OTP resolve)
+      or `:source` (v1: the project's `.ex` files, no build needed to translate)
   """
   @spec migrate(Path.t(), keyword()) ::
           {:ok, [Checker.annotation()], [Checker.warning()]} | {:error, String.t(), String.t()}
   def migrate(project_dir, opts \\ []) do
-    case Keyword.get(opts, :source, :source) do
+    case Keyword.get(opts, :source, :beam) do
       :beam ->
         Checker.check_compiled(project_dir, &beam_annotations/1, opts)
 

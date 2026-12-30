@@ -21,10 +21,11 @@ defmodule Mix.Tasks.Type.Migrate do
     * `--write` - also insert the `@assert_type_form` annotations into the
       project's files, for review; files that already have any are skipped
     * `--translate-only` - list the translations without checking them
-    * `--source source|beam` - where specs and types come from (default `source`):
-      `source` reads the project's `.ex` files; `beam` (v3) compiles the project
-      once with the fork and reads its `.beam` files, so types from dependencies,
-      Elixir and OTP resolve. With `beam`, `--translate-only` still compiles.
+    * `--source beam|source` - where specs and types come from (default `beam`):
+      `beam` (v3) compiles the project once with the fork and reads its `.beam`
+      files, so types from dependencies, Elixir and OTP resolve; `source` (v1)
+      reads the project's `.ex` files. With `beam`, `--translate-only` still
+      compiles, so it needs the fork; `--source source --translate-only` does not.
   """
 
   use Mix.Task
@@ -57,10 +58,10 @@ defmodule Mix.Tasks.Type.Migrate do
     end
 
     annotations =
-      case opts[:source] || "source" do
+      case opts[:source] || "beam" do
         "source" -> run_from_source(project_dir, opts)
         "beam" -> run_from_beams(project_dir, opts)
-        other -> Mix.raise("--source must be source or beam, got: #{other}")
+        other -> Mix.raise("--source must be beam or source, got: #{other}")
       end
 
     if opts[:write], do: write(project_dir, annotations)
