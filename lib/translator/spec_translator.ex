@@ -202,6 +202,26 @@ defmodule ElixirTypeMigrator.Translator.SpecTranslator do
               end)
         end)
 
+      # Constraints may refer to one another (`when f: (acc -> ret), ret: {:cont, acc}`),
+      # so names are marked inside constraint definitions too.
+      guards =
+        if guards == nil,
+          do: nil,
+          else:
+            guards
+            |> Enum.map(fn {k, v} ->
+              {k,
+               Macro.prewalk(v, fn
+                 {var_name, _, nil} = type ->
+                   if Keyword.has_key?(guards, var_name),
+                     do: {var_name, [], :__guard_type_variable__},
+                     else: type
+
+                 type ->
+                   type
+               end)}
+            end)
+
       {line_num, name, inputs, output, guards}
     end
 
@@ -235,9 +255,41 @@ defmodule ElixirTypeMigrator.Translator.SpecTranslator do
           do: nil,
           else: guards |> Enum.map(fn {var, type} -> {var, type |> translation.()} end)
 
+      # Inputs and output keep their constraint names (the `when` rendering shows them);
+      # only the definitions are resolved, so each one is free of other constraints.
+      guards =
+        if guards == nil,
+          do: nil,
+          else:
+            Enum.map(guards, fn {var, type} ->
+              {var, resolve_constraints(type, guards, [var])}
+            end)
+
       {line_num, name, inputs, output, guards}
     end
 
     {alias_info, parsed_spec_tree |> Enum.map(total_translator)}
   end
+
+  # Substitutes `when` constraints transitively, through tuples and lists alike.
+  # A constraint that reaches itself (`when a: [a]`) is recursion and stays dynamic().
+  defp resolve_constraints({:guard_type_var, var} = type, guards, visited) do
+    cond do
+      var in visited -> :dynamic
+      Keyword.has_key?(guards, var) -> resolve_constraints(guards[var], guards, [var | visited])
+      true -> type
+    end
+  end
+
+  defp resolve_constraints(list, guards, visited) when is_list(list),
+    do: Enum.map(list, &resolve_constraints(&1, guards, visited))
+
+  defp resolve_constraints(tuple, guards, visited) when is_tuple(tuple) do
+    tuple
+    |> Tuple.to_list()
+    |> Enum.map(&resolve_constraints(&1, guards, visited))
+    |> List.to_tuple()
+  end
+
+  defp resolve_constraints(other, _guards, _visited), do: other
 end

@@ -143,4 +143,47 @@ defmodule ElixirTypeMigrator.EmitterTest do
       assert [{"f", {1, 4}}] = counts(source)
     end
   end
+
+  describe "`when` constraints are substituted transitively" do
+    test "constraints that refer to other constraints resolve" do
+      source = """
+      defmodule A do
+        @spec f((-> acc), fun) :: :ok when fun: (acc -> ret), ret: {:cont, acc}, acc: integer()
+      end
+      """
+
+      assert [{"f", "(( -> integer()), (integer() -> {:cont, integer()}) -> :ok)"}] =
+               forms(source)
+    end
+
+    test "constraints inside tuples and function arguments resolve" do
+      source = """
+      defmodule A do
+        @spec f({acc, acc}, (acc -> :ok)) :: :ok when acc: integer()
+      end
+      """
+
+      assert [{"f", "({integer(), integer()}, (integer() -> :ok) -> :ok)"}] = forms(source)
+    end
+
+    test "a constraint that reaches itself is recursion and stays dynamic()" do
+      source = """
+      defmodule A do
+        @spec f(a) :: :ok when a: {:node, a}
+      end
+      """
+
+      assert [{"f", "({:node, dynamic()} -> :ok)"}] = forms(source)
+    end
+
+    test "a type variable (`var`) stays dynamic()" do
+      source = """
+      defmodule A do
+        @spec f(x) :: :ok when x: var
+      end
+      """
+
+      assert [{"f", "(dynamic() -> :ok)"}] = forms(source)
+    end
+  end
 end

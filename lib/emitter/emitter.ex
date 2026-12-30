@@ -775,6 +775,8 @@ defmodule ElixirTypeMigrator.Emitter do
             case type do
               {:guard_type_var, var} -> guards[var]
               {type1, type2} -> {type1 |> replacer_fun.(), type2 |> replacer_fun.()}
+              # tuple elements and function arguments are lists
+              list when is_list(list) -> Enum.map(list, replacer_fun)
               _ -> type
             end
           end
