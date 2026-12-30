@@ -1,0 +1,71 @@
+Report asserted returns that are only dynamically compatible apart from
+mismatches: when strict subtype? fails but the body is gradual and
+Descr.compatible? holds (static part fits, dynamic part not disjoint), emit
+:dynamicassertreturn instead of :badassertreturn. Same error handling.
+Applied on top of gldubc/elixir 3684a541e and 0001.
+
+diff --git a/lib/elixir/lib/module/types.ex b/lib/elixir/lib/module/types.ex
+index f266f6642..1772ee975 100644
+--- a/lib/elixir/lib/module/types.ex
++++ b/lib/elixir/lib/module/types.ex
+@@ -823,11 +823,20 @@ defp asserted_clause_type(
+   end
+ 
+   defp validate_asserted_return(actual, expected, body, meta, stack, context) do
+-    if Descr.subtype?(actual, expected) do
+-      {actual, context}
+-    else
+-      warning = {:badassertreturn, expected, actual, body, context}
+-      {Helpers.error_type(), Helpers.error(__MODULE__, warning, meta, stack, context)}
++    cond do
++      Descr.subtype?(actual, expected) ->
++        {actual, context}
++
++      # A gradual body whose static part fits the asserted return and whose
++      # dynamic part is not disjoint from it: compatible under gradual typing,
++      # but not a subtype. Reported apart from mismatches that are disjoint.
++      Descr.gradual?(actual) and Descr.compatible?(actual, expected) ->
++        warning = {:dynamicassertreturn, expected, actual, body, context}
++        {Helpers.error_type(), Helpers.error(__MODULE__, warning, meta, stack, context)}
++
++      true ->
++        warning = {:badassertreturn, expected, actual, body, context}
++        {Helpers.error_type(), Helpers.error(__MODULE__, warning, meta, stack, context)}
+     end
+   end
+ 
+@@ -1010,6 +1019,34 @@ def format_diagnostic({:unused_clause, kind, {fun, arity}}) do
+     }
+   end
+ 
++  def format_diagnostic({:dynamicassertreturn, expected, actual, body, context}) do
++    traces = Helpers.collect_traces(body, context)
++
++    %{
++      details: %{typing_traces: traces},
++      message:
++        IO.iodata_to_binary([
++          """
++          asserted return type is only dynamically compatible with the function body:
++
++              #{Helpers.expr_to_string(body) |> Helpers.indent(4)}
++
++          the inferred return type is:
++
++              #{Descr.to_quoted_string(actual) |> Helpers.indent(4)}
++
++          but @assert_type expects:
++
++              #{Descr.to_quoted_string(expected) |> Helpers.indent(4)}
++
++          the dynamic part of the inferred type is not disjoint from the \
++          asserted one, so it may hold at runtime, but it is not a subtype
++          """,
++          Helpers.format_traces(traces)
++        ])
++    }
++  end
++
+   def format_diagnostic({:badassertreturn, expected, actual, body, context}) do
+     traces = Helpers.collect_traces(body, context)
+ 

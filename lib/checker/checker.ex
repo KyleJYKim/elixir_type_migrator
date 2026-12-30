@@ -38,12 +38,14 @@ defmodule ElixirTypeMigrator.Checker do
 
   @typedoc """
   `:dynamic_body` marks a return mismatch where the body's inferred type is
-  exactly `dynamic()` (e.g. a `GenServer.call` wrapper). Under gradual typing
-  `dynamic()` is compatible with any contract it is not disjoint from, but the
-  fork checks asserted returns with strict subtyping (3684a541), which a
-  `dynamic()` body never satisfies. Such a warning comes from that strict
-  check, not from the body breaking its contract. Everything else is a
-  `:finding`.
+  gradual and compatible with the contract: its static part fits the return
+  and its dynamic part is not disjoint from it, e.g. `dynamic()` from a
+  `GenServer.call` wrapper or `dynamic(%DateTime{})` against a precise
+  `DateTime.t()`. The fork checks asserted returns with strict subtyping
+  (3684a541), which such a body never satisfies; our fork patch
+  (deploy/patches/0002) reports these as "only dynamically compatible". They
+  come from that strict check, not from the body breaking its contract. A
+  return disjoint from the contract, and everything else, is a `:finding`.
   """
   @type kind :: :finding | :dynamic_body
 
@@ -389,6 +391,10 @@ defmodule ElixirTypeMigrator.Checker do
     end
   end
 
+  # The fork patch tells gradual-but-compatible returns apart (see kind/0).
+  defp kind("asserted return type is only dynamically compatible" <> _), do: :dynamic_body
+
+  # A fork without that patch: only a bare dynamic() body is known compatible.
   defp kind(message) do
     inferred =
       Regex.run(

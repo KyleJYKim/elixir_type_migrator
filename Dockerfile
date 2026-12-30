@@ -12,7 +12,8 @@ ARG OTP_VERSION=28.1
 FROM erlang:${OTP_VERSION} AS fork
 
 # gldubc/elixir `typespec-translation` at the commit the tool is tested with,
-# plus the local arity fix (deploy/patches). Bump both together.
+# plus the local patches (deploy/patches: the arity fix, and reporting returns
+# that are only dynamically compatible apart). Bump both together.
 ARG FORK_REPO=https://github.com/gldubc/elixir.git
 ARG FORK_SHA=3684a541ed2ce9f83cd74fd46a7bae69081f017b
 
