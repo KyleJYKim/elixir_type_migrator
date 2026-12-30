@@ -135,10 +135,20 @@ defmodule ElixirTypeMigrator.Source.Beam do
   end
 
   @doc """
-  Puts back the `var` constraints the compiler drops: `@spec f(t(d)) :: t(d)
-  when d: var` is stored with a bare type variable `d` and no constraint. In a
-  quoted beam spec a local type always has an argument list (`t()`), so every
-  bare name not already constrained is a type variable and gets `name: var`.
+  Puts back `var` constraints that `Code.Typespec.spec_to_quoted/2` misses.
+
+  The compiler stores type variables as their own nodes and keeps no `var`
+  constraint (it carries no information there); `spec_to_quoted/2` adds
+  `name: var` back for every variable it finds. Its `collect_vars/1` has no
+  clause for local types, though, so a variable used only as a local type's
+  parameter (`@spec f(t(d)) :: t(d) when d: var`) comes back bare, without its
+  constraint: `f(t(d)) :: t(d)`, which does not compile as Elixir. Seen on
+  Elixir 1.19.5, 1.20.5 and 1.21.0-dev.
+
+  In a quoted beam spec a local type always has an argument list (`t()`), so
+  every bare, unconstrained name is a type variable and gets `name: var`. A
+  constraint already present is kept, so this is a no-op once
+  `spec_to_quoted/2` restores these itself.
   """
   @spec restore_type_variables(Macro.t()) :: Macro.t()
   def restore_type_variables({:when, meta, [spec, constraints]}) do

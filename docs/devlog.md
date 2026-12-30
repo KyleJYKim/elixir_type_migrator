@@ -118,6 +118,9 @@
   14.1% → 4.3%, findings 75 → 145, dynamic bodies 317 → 366. Both SPEC §6 success criteria met.
   What stays gradual in v3 is mostly recursion (incl. the one-level `iolist` cut-off), type
   variables and 4 records.
-- Open: in beams `when d: var` loses its constraint, so a bare `d` is read as an unknown local
-  type (still `dynamic()`; 58 ecto leaves the bench labels "other"). The baseline text still
-  defines dynamic bodies as "inferred exactly `dynamic()`".
+- Fixed: `Code.Typespec.spec_to_quoted/2` restores `when d: var` for type variables, except
+  one used only as a local type's parameter (`t(d)`: its `collect_vars/1` has no `user_type`
+  clause; seen on Elixir 1.19.5, 1.20.5, 1.21.0-dev). The bare `d` was read as an unknown local
+  type (still `dynamic()`; 58 ecto leaves the bench labelled "other"). `Source.Beam` now puts
+  the constraint back. The baseline text now defines dynamic bodies as gradual returns
+  compatible with the contract (`dynamic()` or `dynamic(X)` overlapping it).
