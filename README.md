@@ -46,6 +46,18 @@ curl -X POST localhost:4000/migrate -H 'content-type: application/json' \
 docker run --rm -v "$PWD:/project:ro" elixir_type_migrator mix type.migrate /project
 ```
 
+To check several projects in one run, mount their parent directory and a writable one for the
+results. A project that does not build is recorded and the run goes on:
+
+```sh
+docker run --rm -v /path/to/corpus:/corpus:ro -v "$PWD/out:/out" elixir_type_migrator \
+  mix type.migrate /corpus/a /corpus/b --results /out/results.jsonl
+```
+
+`results.jsonl` gets one JSON object per project (`status`, the counts, or the `reason`, the
+failing `dependency` and the end of the build output). Each project's working copy is deleted
+once it is recorded; `--keep-work-dirs` keeps them.
+
 `POST /migrate` allows 30 requests per minute per client; over that it answers 429 with
 `retry-after`. Service settings (environment variables):
 

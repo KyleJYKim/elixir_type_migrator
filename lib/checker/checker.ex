@@ -251,11 +251,46 @@ defmodule ElixirTypeMigrator.Checker do
 
   defp compile_in(work_dir, elixir_bin, env) do
     with {:ok, _} <- mix(["deps.get"], work_dir, elixir_bin, env, "mix deps.get") do
+      patch_certifi(work_dir)
+
       # --force recompiles the project's own modules, where the annotations live,
       # so the checker re-emits its warnings even when _build is up to date.
       mix(["compile", "--force"], work_dir, elixir_bin, env, "mix compile")
     end
   end
+
+  @certifi_pem ~S|filename:join([AppDir, "certs_spec", "cacerts.pem"])|
+
+  @doc false
+  # certifi 2.0.0 (pinned by hackney 1.9.0) lists certs_spec in extra_src_dirs.
+  # rebar3 3.28 recreates that directory empty in _build, where certifi's parse
+  # transform looks for cacerts.pem, so it cannot compile. Point it at the file
+  # in deps/ instead. Only the mirror is patched: never through a symlink, which
+  # could lead back to the project.
+  def patch_certifi(work_dir) do
+    dir = Path.join([Path.expand(work_dir), "deps", "certifi"])
+    transform = Path.join(dir, "src/certifi_pt.erl")
+    pem = Path.join(dir, "certs_spec/cacerts.pem")
+
+    with true <- File.regular?(pem),
+         false <-
+           Enum.any?([Path.dirname(dir), dir, Path.dirname(transform), transform], &symlink?/1),
+         {:ok, config} <- File.read(Path.join(dir, "rebar.config")),
+         true <- config =~ ~r/extra_src_dirs\s*,\s*\[\s*"certs_spec"/,
+         {:ok, source} <- File.read(transform),
+         true <- String.contains?(source, @certifi_pem) do
+      # `_ = AppDir` keeps the variable used.
+      path = :io_lib.format("~tp", [String.to_charlist(pem)]) |> to_string()
+      patched = String.replace(source, @certifi_pem, "_ = AppDir,\n  #{path}")
+      File.write!(transform, patched)
+      Logger.info("Patched certifi in the work dir to read #{pem}")
+      :patched
+    else
+      _ -> :unchanged
+    end
+  end
+
+  defp symlink?(path), do: match?({:ok, _}, File.read_link(path))
 
   defp mix(args, work_dir, elixir_bin, env, label) do
     {output, status} =
@@ -318,7 +353,10 @@ defmodule ElixirTypeMigrator.Checker do
     end
   end
 
-  defp default_work_dir(project_dir) do
+  @doc "Where `project_dir` is mirrored when no `:work_dir` is given."
+  @spec default_work_dir(Path.t()) :: Path.t()
+  def default_work_dir(project_dir) do
+    project_dir = Path.expand(project_dir)
     hash = project_dir |> :erlang.phash2() |> Integer.to_string(16)
 
     Path.join([
