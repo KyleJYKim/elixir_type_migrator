@@ -51,6 +51,10 @@ defmodule ElixirTypeMigrator.Checker do
 
   @prefix "@assert_type_form "
 
+  # Warnings are the result here, so a project that turns them into errors (in a
+  # `compile` alias or in `elixirc_options`) is overruled.
+  @compile_args ["compile", "--force", "--no-warnings-as-errors"]
+
   @doc """
   Checks `project_dir` with `annotations` (file paths relative to the project).
 
@@ -137,7 +141,7 @@ defmodule ElixirTypeMigrator.Checker do
       else
         line_maps = annotate(work_dir, annotations)
 
-        case mix(["compile", "--force"], work_dir, elixir_bin, env, "mix compile") do
+        case mix(@compile_args, work_dir, elixir_bin, env, "mix compile") do
           {:ok, output} ->
             {:ok, annotations, project_warnings(output, line_maps, work_dir)}
 
@@ -220,9 +224,38 @@ defmodule ElixirTypeMigrator.Checker do
   # which no contract of the project caused.
   defp project_warnings(output, line_maps, work_dir) do
     output
+    |> qualify_umbrella_files(work_dir)
     |> parse_warnings()
     |> Enum.filter(&own_file?(&1.file, work_dir))
     |> Enum.map(&unmap(&1, line_maps))
+  end
+
+  # In an umbrella each app is compiled from its own directory, so the compiler
+  # names files relative to the app ("lib/one.ex"), below a "==> one" header.
+  # Rewrites them relative to the project ("apps/one/lib/one.ex").
+  defp qualify_umbrella_files(output, work_dir) do
+    with {:ok, mix_exs} <- File.read(Path.join(work_dir, "mix.exs")),
+         [_, apps_path] <- Regex.run(~r/^[^#\n]*\bapps_path:\s*"([^"]+)"/m, mix_exs) do
+      ~r/^==> (\S+)$/m
+      |> Regex.split(output, include_captures: true)
+      |> Enum.map_reduce(nil, fn
+        # Mix requires an app's directory to have the app's name.
+        "==> " <> app = header, _dir -> {header, Path.join(apps_path, app)}
+        text, nil -> {text, nil}
+        text, dir -> {qualify(text, dir, work_dir), dir}
+      end)
+      |> elem(0)
+      |> Enum.join()
+    else
+      _ -> output
+    end
+  end
+
+  defp qualify(text, dir, work_dir) do
+    Regex.replace(~r/(?<=\s)([^\s:]+\.\w+)(?=:\d+)/, text, fn _, file ->
+      path = Path.join(dir, file)
+      if File.regular?(Path.join(work_dir, path)), do: path, else: file
+    end)
   end
 
   defp own_file?(file, work_dir) do
@@ -255,7 +288,7 @@ defmodule ElixirTypeMigrator.Checker do
 
       # --force recompiles the project's own modules, where the annotations live,
       # so the checker re-emits its warnings even when _build is up to date.
-      mix(["compile", "--force"], work_dir, elixir_bin, env, "mix compile")
+      mix(@compile_args, work_dir, elixir_bin, env, "mix compile")
     end
   end
 
