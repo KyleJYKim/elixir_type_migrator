@@ -6,17 +6,22 @@ defmodule Mix.Tasks.Type.Migrate do
   project with the `gldubc/elixir` fork, contracts in place. Each type warning
   is listed with its function, the contract and the value that breaks it.
 
-      mix type.migrate [PROJECT_DIR] [options]
+      mix type.migrate [PROJECT_DIR ...] [options]
 
   `PROJECT_DIR` defaults to the current directory. The project's source is
   never modified unless `--write` is given.
+
+  With several projects, or with `--results`, a project that fails (usually
+  because it or a dependency does not build with the fork) is recorded and the
+  run goes on to the next one.
 
   ## Options
 
     * `--elixir-bin DIR` - the fork's `bin/` directory
       (default: `$TYPE_MIGRATOR_ELIXIR_BIN`)
     * `--work-dir DIR` - where to mirror the project for checking
-      (default: a directory under the system tmp dir, reused between runs)
+      (default: a directory under the system tmp dir, reused between runs);
+      only with a single project
     * `--env ENV` - the only `MIX_ENV` to compile in (default: try `dev`, then `prod`)
     * `--write` - also insert the `@assert_type_form` annotations into the
       project's files, for review; files that already have any are skipped
@@ -26,6 +31,12 @@ defmodule Mix.Tasks.Type.Migrate do
       files, so types from dependencies, Elixir and OTP resolve; `source` (v1)
       reads the project's `.ex` files. With `beam`, `--translate-only` still
       compiles, so it needs the fork; `--source source --translate-only` does not.
+    * `--results FILE` - append one JSON object per project to `FILE` as soon as
+      it is done: `project`, `status` (`"ok"` or `"error"`), `seconds`, and either
+      the counts (`contracts`, `skipped`, `findings`, `dynamic_bodies`) or the
+      `reason`, the `dependency` that did not compile (or `null`) and the end of
+      the build's `output`. Failures are then data, so the exit status is 0;
+      without `--results` it is 1 if any project failed.
   """
 
   use Mix.Task
@@ -38,33 +49,146 @@ defmodule Mix.Tasks.Type.Migrate do
     env: :string,
     write: :boolean,
     translate_only: :boolean,
-    source: :string
+    source: :string,
+    results: :string
   ]
+
+  # How much of a failed build's output a --results record keeps.
+  @output_lines 40
 
   @impl Mix.Task
   def run(argv) do
     {opts, args} = OptionParser.parse!(argv, strict: @switches)
 
-    project_dir =
-      case args do
-        [] -> File.cwd!()
-        [dir] -> dir
-        _ -> Mix.raise("Expected at most one PROJECT_DIR, got: #{Enum.join(args, " ")}")
-      end
-      |> Path.expand()
+    dirs = if args == [], do: [File.cwd!()], else: Enum.map(args, &Path.expand/1)
 
-    unless File.regular?(Path.join(project_dir, "mix.exs")) do
-      Mix.raise("No mix.exs in #{project_dir}")
+    if (opts[:source] || "beam") not in ["beam", "source"] do
+      Mix.raise("--source must be beam or source, got: #{opts[:source]}")
     end
 
-    annotations =
-      case opts[:source] || "beam" do
-        "source" -> run_from_source(project_dir, opts)
-        "beam" -> run_from_beams(project_dir, opts)
-        other -> Mix.raise("--source must be beam or source, got: #{other}")
+    if opts[:work_dir] && length(dirs) > 1 do
+      Mix.raise("--work-dir takes a single PROJECT_DIR, got #{length(dirs)}")
+    end
+
+    case {dirs, opts[:results]} do
+      {[dir], nil} -> run_one(dir, opts)
+      {dirs, results} -> run_all(dirs, results, opts)
+    end
+  end
+
+  defp run_one(project_dir, opts) do
+    case migrate(project_dir, opts) do
+      {:ok, _, _} ->
+        :ok
+
+      {:error, reason, output} ->
+        if output != "", do: Mix.shell().error(output)
+        Mix.raise(failure(project_dir, reason))
+    end
+  end
+
+  defp run_all(dirs, results, opts) do
+    # Fail on an unwritable file now, not after the first project's build.
+    if results do
+      File.mkdir_p!(Path.dirname(results))
+      File.write!(results, "", [:append])
+    end
+
+    failed =
+      Enum.filter(dirs, fn dir ->
+        started = System.monotonic_time(:second)
+        result = migrate_safely(dir, opts)
+        seconds = System.monotonic_time(:second) - started
+
+        if results do
+          line = dir |> record(result, seconds) |> Jason.encode!()
+          File.write!(results, line <> "\n", [:append])
+        end
+
+        with {:error, reason, output} <- result do
+          Mix.shell().error(last_lines(output))
+          Mix.shell().error(failure(dir, reason) <> "\n")
+        end
+
+        match?({:error, _, _}, result)
+      end)
+
+    Mix.shell().info("#{length(dirs) - length(failed)} of #{length(dirs)} projects checked.")
+
+    if failed != [] do
+      message = "Failed:\n" <> Enum.map_join(failed, "\n", &"  #{&1}")
+      if results, do: Mix.shell().info(message), else: Mix.raise(message)
+    end
+  end
+
+  # One project's crash must not end the run either.
+  defp migrate_safely(project_dir, opts) do
+    migrate(project_dir, opts)
+  catch
+    kind, reason ->
+      {:error, "crashed: " <> Exception.format_banner(kind, reason, __STACKTRACE__),
+       Exception.format(kind, reason, __STACKTRACE__)}
+  end
+
+  defp failure(project_dir, reason), do: "Could not check #{project_dir}: #{reason}"
+
+  defp record(project_dir, {:ok, annotations, warnings}, seconds) do
+    count = fn kind -> warnings && Enum.count(warnings, &(&1.kind == kind)) end
+
+    %{
+      project: project_dir,
+      status: "ok",
+      seconds: seconds,
+      contracts: length(annotations),
+      skipped: Enum.count(annotations, & &1[:skipped]),
+      findings: count.(:finding),
+      dynamic_bodies: count.(:dynamic_body)
+    }
+  end
+
+  defp record(project_dir, {:error, reason, output}, seconds) do
+    dependency =
+      case Regex.run(~r/could not compile dependency :(\w+)/i, output) do
+        [_, name] -> name
+        nil -> nil
       end
 
-    if opts[:write], do: write(project_dir, annotations)
+    %{
+      project: project_dir,
+      status: "error",
+      seconds: seconds,
+      reason: String.replace_invalid(reason),
+      dependency: dependency,
+      output: output |> last_lines() |> String.replace_invalid()
+    }
+  end
+
+  defp last_lines(output) do
+    output
+    |> String.trim_trailing()
+    |> String.split("\n")
+    |> Enum.take(-@output_lines)
+    |> Enum.join("\n")
+  end
+
+  # The warnings are nil when nothing was checked (--translate-only).
+  defp migrate(project_dir, opts) do
+    result =
+      cond do
+        not File.regular?(Path.join(project_dir, "mix.exs")) ->
+          {:error, "No mix.exs in #{project_dir}", ""}
+
+        opts[:source] == "source" ->
+          run_from_source(project_dir, opts)
+
+        true ->
+          run_from_beams(project_dir, opts)
+      end
+
+    with {:ok, annotations, _} <- result do
+      if opts[:write], do: write(project_dir, annotations)
+      result
+    end
   end
 
   defp run_from_source(project_dir, opts) do
@@ -74,11 +198,10 @@ defmodule Mix.Tasks.Type.Migrate do
 
     if opts[:translate_only] do
       Enum.each(annotations, &print_translation/1)
+      {:ok, annotations, nil}
     else
       check(project_dir, annotations, opts)
     end
-
-    annotations
   end
 
   defp run_from_beams(project_dir, opts) do
@@ -89,19 +212,17 @@ defmodule Mix.Tasks.Type.Migrate do
 
     check_opts = [{:translate_only, opts[:translate_only] || false} | check_opts(opts)]
 
-    case Checker.check_compiled(project_dir, &ElixirTypeMigrator.beam_annotations/1, check_opts) do
-      {:ok, annotations, warnings} ->
-        summary(annotations)
+    with {:ok, annotations, warnings} <-
+           Checker.check_compiled(project_dir, &ElixirTypeMigrator.beam_annotations/1, check_opts) do
+      summary(annotations)
 
-        if opts[:translate_only],
-          do: Enum.each(annotations, &print_translation/1),
-          else: report(warnings, annotations)
-
-        annotations
-
-      {:error, reason, output} ->
-        if output != "", do: Mix.shell().error(output)
-        Mix.raise("Could not check #{project_dir}: #{reason}")
+      if opts[:translate_only] do
+        Enum.each(annotations, &print_translation/1)
+        {:ok, annotations, nil}
+      else
+        report(warnings, annotations)
+        {:ok, annotations, warnings}
+      end
     end
   end
 
@@ -132,13 +253,9 @@ defmodule Mix.Tasks.Type.Migrate do
 
     Mix.shell().info("Checking with the fork (the first run also compiles its deps) ...")
 
-    case Checker.check(project_dir, annotations, check_opts) do
-      {:ok, warnings} ->
-        report(warnings, annotations)
-
-      {:error, reason, output} ->
-        if output != "", do: Mix.shell().error(output)
-        Mix.raise("Could not check #{project_dir}: #{reason}")
+    with {:ok, warnings} <- Checker.check(project_dir, annotations, check_opts) do
+      report(warnings, annotations)
+      {:ok, annotations, warnings}
     end
   end
 

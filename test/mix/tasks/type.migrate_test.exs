@@ -57,4 +57,94 @@ defmodule Mix.Tasks.Type.MigrateTest do
       Mix.Tasks.Type.Migrate.run([@demo, "--source", "dll"])
     end
   end
+
+  describe "several projects" do
+    @describetag :tmp_dir
+
+    defp records(file), do: file |> File.stream!() |> Enum.map(&Jason.decode!/1)
+
+    test "a failing project is recorded and the next one still runs", %{tmp_dir: dir} do
+      results = Path.join(dir, "out/results.jsonl")
+      argv = ["lib", @demo, "--source", "source", "--translate-only", "--results", results]
+
+      capture_io(:stderr, fn ->
+        out = capture_io(fn -> Mix.Tasks.Type.Migrate.run(argv) end)
+        assert out =~ "1 of 2 projects checked."
+      end)
+
+      assert [failed, ok] = records(results)
+      assert %{"status" => "error", "dependency" => nil} = failed
+      assert failed["project"] == Path.expand("lib")
+      assert failed["reason"] =~ "No mix.exs"
+      assert %{"status" => "ok", "contracts" => 5, "findings" => nil} = ok
+    end
+
+    test "without --results the run finishes, then fails" do
+      argv = ["lib", @demo, "--source", "source", "--translate-only"]
+
+      capture_io(:stderr, fn ->
+        out =
+          capture_io(fn ->
+            assert_raise Mix.Error, ~r/Failed:\n.*lib/, fn -> Mix.Tasks.Type.Migrate.run(argv) end
+          end)
+
+        assert out =~ "Translated 5 specs in 1 files."
+      end)
+    end
+
+    test "a crash in one project is recorded", %{tmp_dir: dir} do
+      results = Path.join(dir, "results.jsonl")
+      File.write!(Path.join(dir, "mix.exs"), "")
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "lib/bad.ex"), <<"# not UTF-8: ", 255>>)
+      argv = [dir, @demo, "--source", "source", "--translate-only", "--results", results]
+
+      capture_io(:stderr, fn ->
+        capture_io(fn -> Mix.Tasks.Type.Migrate.run(argv) end)
+      end)
+
+      assert [%{"status" => "error", "reason" => "crashed: " <> _}, %{"status" => "ok"}] =
+               records(results)
+    end
+
+    test "refuses a shared --work-dir" do
+      assert_raise Mix.Error, ~r/single PROJECT_DIR/, fn ->
+        Mix.Tasks.Type.Migrate.run([@demo, "lib", "--work-dir", "x"])
+      end
+    end
+
+    @tag :fork
+    @tag timeout: 300_000
+    test "a build failure names the dependency and keeps the output", %{tmp_dir: dir} do
+      results = Path.join(dir, "results.jsonl")
+      project = Path.join(dir, "broken")
+      File.mkdir_p!(Path.join(project, "bad_dep/lib"))
+
+      File.write!(Path.join(project, "mix.exs"), """
+      defmodule Broken.MixProject do
+        use Mix.Project
+        def project, do: [app: :broken, version: "0.1.0", deps: [{:bad_dep, path: "bad_dep"}]]
+      end
+      """)
+
+      File.write!(Path.join(project, "bad_dep/mix.exs"), """
+      defmodule BadDep.MixProject do
+        use Mix.Project
+        def project, do: [app: :bad_dep, version: "0.1.0"]
+      end
+      """)
+
+      File.write!(Path.join(project, "bad_dep/lib/bad.ex"), ~s|raise "does not build"|)
+
+      capture_io(:stderr, fn ->
+        capture_io(fn -> Mix.Tasks.Type.Migrate.run([project, @demo, "--results", results]) end)
+      end)
+
+      assert [failed, ok] = records(results)
+      assert %{"status" => "error", "dependency" => "bad_dep"} = failed
+      assert failed["reason"] =~ "mix compile exited with status 1"
+      assert failed["output"] =~ "does not build"
+      assert %{"status" => "ok", "findings" => 1, "dynamic_bodies" => 1} = ok
+    end
+  end
 end
