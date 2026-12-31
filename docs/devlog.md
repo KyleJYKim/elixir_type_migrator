@@ -135,3 +135,11 @@
   same certifi (not run yet).
 - Multi-project and `--results` runs delete each project's default work dir once it is recorded
   (`--keep-work-dirs` keeps them; a given `--work-dir` is never deleted).
+- The default image now has a C toolchain, cmake, pkg-config and Rust for native dependencies; the
+  service deploys from the smaller `service` stage (`build-target` in `fly.toml`).
+- `--results` records a verdict per `@spec` and arity (`ElixirTypeMigrator.verdicts/2`):
+  `pass`, `dynamic`, `fail` or `not_placed`. `bench/compare_thesis.exs` compares a run with the
+  thesis dataset.
+- Fixed: warnings from an umbrella's apps were dropped, because the compiler names their files
+  relative to the app, so umbrella projects seemed to have none.
+- Projects that turn warnings into errors are now compiled with `--no-warnings-as-errors`.
