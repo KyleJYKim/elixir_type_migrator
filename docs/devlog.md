@@ -124,3 +124,10 @@
   type (still `dynamic()`; 58 ecto leaves the bench labelled "other"). `Source.Beam` now puts
   the constraint back. The baseline text now defines dynamic bodies as gradual returns
   compatible with the contract (`dynamic()` or `dynamic(X)` overlapping it).
+- `mix type.migrate` takes several projects; `--results FILE` appends one JSON line per project,
+  and a build failure (or crash) is recorded there instead of ending the run.
+- HashNuke/hound does not build: certifi 2.0.0 lists `certs_spec` in `extra_src_dirs`, and
+  rebar3 3.28 recreates that directory empty in `_build`, where certifi's parse transform reads
+  `cacerts.pem`. The corpus copy of `deps/` is intact (a fresh `mix deps.get` gives identical
+  files and the same error), and hackney 1.9.0 pins certifi 2.0.0 exactly. Not worked around;
+  mbta/gtfs_realtime_viz has the same certifi.
