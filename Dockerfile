@@ -71,8 +71,8 @@ CMD ["env", "TYPE_MIGRATOR_SERVE=true", "mix", "run", "--no-halt", "--no-compile
 # bundlex), cmake, pkg-config, and Rust (rustler; Debian's is too old for current crates).
 FROM service AS checker
 
-COPY --from=rust:1.90-slim-bookworm /usr/local/cargo /usr/local/cargo
-COPY --from=rust:1.90-slim-bookworm /usr/local/rustup /usr/local/rustup
+COPY --from=rust:1.94-slim-bookworm /usr/local/cargo /usr/local/cargo
+COPY --from=rust:1.94-slim-bookworm /usr/local/rustup /usr/local/rustup
 ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
 
 RUN --mount=type=tmpfs,target=/var/lib/apt/lists \
