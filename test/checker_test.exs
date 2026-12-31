@@ -171,4 +171,52 @@ defmodule ElixirTypeMigrator.CheckerTest do
     assert {:error, "no mix in " <> _, ""} =
              Checker.check("test/fixtures/projects/demo", [], elixir_bin: "/nonexistent")
   end
+
+  describe "patch_certifi/1" do
+    @describetag :tmp_dir
+
+    @transform """
+    cert_file() ->
+      AppDir = filename:dirname(filename:dirname(code:which(?MODULE))),
+      filename:join([AppDir, "certs_spec", "cacerts.pem"]).
+    """
+
+    defp certifi(root, config) do
+      dir = Path.join(root, "deps/certifi")
+      File.mkdir_p!(Path.join(dir, "src"))
+      File.mkdir_p!(Path.join(dir, "certs_spec"))
+      File.write!(Path.join(dir, "certs_spec/cacerts.pem"), "pem")
+      File.write!(Path.join(dir, "rebar.config"), config)
+      File.write!(Path.join(dir, "src/certifi_pt.erl"), @transform)
+      Path.join(dir, "src/certifi_pt.erl")
+    end
+
+    test "points certifi 2.0.0 at the certificates in deps/, once", %{tmp_dir: dir} do
+      transform = certifi(dir, ~s|{extra_src_dirs, ["certs_spec"]}.|)
+
+      assert Checker.patch_certifi(dir) == :patched
+      patched = File.read!(transform)
+      assert patched =~ ~s|"#{Path.expand(dir)}/deps/certifi/certs_spec/cacerts.pem"|
+      refute patched =~ "filename:join"
+
+      assert Checker.patch_certifi(dir) == :unchanged
+      assert File.read!(transform) == patched
+    end
+
+    test "leaves other versions, and projects without certifi, alone", %{tmp_dir: dir} do
+      assert Checker.patch_certifi(dir) == :unchanged
+      transform = certifi(dir, "{erl_opts, []}.")
+      assert Checker.patch_certifi(dir) == :unchanged
+      assert File.read!(transform) == @transform
+    end
+
+    test "does not write through a symlink", %{tmp_dir: dir} do
+      transform = certifi(Path.join(dir, "original"), ~s|{extra_src_dirs, ["certs_spec"]}.|)
+      File.mkdir_p!(Path.join(dir, "work"))
+      File.ln_s!(Path.expand(Path.join(dir, "original/deps")), Path.join(dir, "work/deps"))
+
+      assert Checker.patch_certifi(Path.join(dir, "work")) == :unchanged
+      assert File.read!(transform) == @transform
+    end
+  end
 end
