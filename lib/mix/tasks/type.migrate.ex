@@ -22,6 +22,9 @@ defmodule Mix.Tasks.Type.Migrate do
     * `--work-dir DIR` - where to mirror the project for checking
       (default: a directory under the system tmp dir, reused between runs);
       only with a single project
+    * `--keep-work-dirs` - with several projects or `--results`, each project's
+      default work directory is deleted once the project is done, so a long run
+      does not fill the disk; this keeps them. A `--work-dir` is never deleted
     * `--env ENV` - the only `MIX_ENV` to compile in (default: try `dev`, then `prod`)
     * `--write` - also insert the `@assert_type_form` annotations into the
       project's files, for review; files that already have any are skipped
@@ -50,7 +53,8 @@ defmodule Mix.Tasks.Type.Migrate do
     write: :boolean,
     translate_only: :boolean,
     source: :string,
-    results: :string
+    results: :string,
+    keep_work_dirs: :boolean
   ]
 
   # How much of a failed build's output a --results record keeps.
@@ -105,6 +109,8 @@ defmodule Mix.Tasks.Type.Migrate do
           File.write!(results, line <> "\n", [:append])
         end
 
+        unless opts[:work_dir] || opts[:keep_work_dirs], do: delete_work_dir(dir)
+
         with {:error, reason, output} <- result do
           Mix.shell().error(last_lines(output))
           Mix.shell().error(failure(dir, reason) <> "\n")
@@ -118,6 +124,13 @@ defmodule Mix.Tasks.Type.Migrate do
     if failed != [] do
       message = "Failed:\n" <> Enum.map_join(failed, "\n", &"  #{&1}")
       if results, do: Mix.shell().info(message), else: Mix.raise(message)
+    end
+  end
+
+  # A leftover copy only costs disk space, so it does not fail the project.
+  defp delete_work_dir(project_dir) do
+    with {:error, reason, path} <- File.rm_rf(Checker.default_work_dir(project_dir)) do
+      Mix.shell().error("Could not delete #{path}: #{:file.format_error(reason)}")
     end
   end
 

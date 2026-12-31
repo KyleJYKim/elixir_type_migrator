@@ -353,7 +353,10 @@ defmodule ElixirTypeMigrator.Checker do
     end
   end
 
-  defp default_work_dir(project_dir) do
+  @doc "Where `project_dir` is mirrored when no `:work_dir` is given."
+  @spec default_work_dir(Path.t()) :: Path.t()
+  def default_work_dir(project_dir) do
+    project_dir = Path.expand(project_dir)
     hash = project_dir |> :erlang.phash2() |> Integer.to_string(16)
 
     Path.join([

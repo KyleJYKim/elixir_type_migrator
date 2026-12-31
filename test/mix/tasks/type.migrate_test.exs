@@ -107,6 +107,27 @@ defmodule Mix.Tasks.Type.MigrateTest do
                records(results)
     end
 
+    test "deletes the default work dir unless told to keep it", %{tmp_dir: dir} do
+      project = Path.join(dir, "demo")
+      File.cp_r!(@demo, project)
+      default = ElixirTypeMigrator.Checker.default_work_dir(project)
+      given = Path.join(dir, "given")
+      on_exit(fn -> File.rm_rf!(default) end)
+
+      run = fn extra ->
+        for d <- [default, given], do: File.mkdir_p!(Path.join(d, "_build"))
+        results = Path.join(dir, "results.jsonl")
+        argv = [project, "--source", "source", "--translate-only", "--results", results]
+        capture_io(fn -> Mix.Tasks.Type.Migrate.run(argv ++ extra) end)
+        {File.dir?(default), File.dir?(given)}
+      end
+
+      assert run.([]) == {false, true}
+      assert run.(["--keep-work-dirs"]) == {true, true}
+      assert run.(["--work-dir", given]) == {true, true}
+      assert File.regular?(Path.join(project, "mix.exs"))
+    end
+
     test "refuses a shared --work-dir" do
       assert_raise Mix.Error, ~r/single PROJECT_DIR/, fn ->
         Mix.Tasks.Type.Migrate.run([@demo, "lib", "--work-dir", "x"])

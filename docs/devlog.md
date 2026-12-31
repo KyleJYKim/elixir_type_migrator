@@ -133,3 +133,5 @@
   `Checker.patch_certifi/1` now points the parse transform at the file in `deps/`, in the work
   dir only. hound: 82 contracts, 6 findings, 68 dynamic bodies. mbta/gtfs_realtime_viz has the
   same certifi (not run yet).
+- Multi-project and `--results` runs delete each project's default work dir once it is recorded
+  (`--keep-work-dirs` keeps them; a given `--work-dir` is never deleted).

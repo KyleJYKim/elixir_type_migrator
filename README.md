@@ -55,7 +55,8 @@ docker run --rm -v /path/to/corpus:/corpus:ro -v "$PWD/out:/out" elixir_type_mig
 ```
 
 `results.jsonl` gets one JSON object per project (`status`, the counts, or the `reason`, the
-failing `dependency` and the end of the build output).
+failing `dependency` and the end of the build output). Each project's working copy is deleted
+once it is recorded; `--keep-work-dirs` keeps them.
 
 `POST /migrate` allows 30 requests per minute per client; over that it answers 429 with
 `retry-after`. Service settings (environment variables):
