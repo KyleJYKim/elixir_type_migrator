@@ -218,9 +218,15 @@ defmodule ElixirTypeMigrator do
   @spec beam_annotations(Checker.build()) :: [Checker.annotation()]
   def beam_annotations(%{work_dir: work_dir, env: env, elixir_bin: elixir_bin}) do
     work_dir = Path.expand(work_dir)
-    lib = Path.join([work_dir, "_build", env, "lib"])
-    deps = MapSet.new(File.ls(Path.join(work_dir, "deps")) |> elem_or([]))
-    ebins = Path.wildcard(Path.join(lib, "*/ebin"))
+    # Mix builds into _build/shared with `build_per_environment: false`.
+    ebins = Path.wildcard(Path.join(work_dir, "_build/{#{env},shared}/lib/*/ebin"))
+
+    # A project can have a copy of itself in deps/, e.g. dialyxir, which one of
+    # its dependencies needs.
+    deps =
+      MapSet.new(File.ls(Path.join(work_dir, "deps")) |> elem_or([]))
+      |> MapSet.delete(app_name(work_dir))
+
     own_ebins = Enum.reject(ebins, &MapSet.member?(deps, &1 |> Path.dirname() |> Path.basename()))
 
     elixir = Path.wildcard(Path.join([elixir_bin, "..", "lib", "*", "ebin"]))
@@ -232,6 +238,15 @@ defmodule ElixirTypeMigrator do
 
     roots = Enum.uniq([work_dir, physical_path(work_dir)])
     Enum.flat_map(own, &module_annotations(&1, types, roots))
+  end
+
+  defp app_name(project_dir) do
+    with {:ok, mix_exs} <- File.read(Path.join(project_dir, "mix.exs")),
+         [_, app] <- Regex.run(~r/^[^#\n]*\bapp:\s*:(\w+)/m, mix_exs) do
+      app
+    else
+      _ -> nil
+    end
   end
 
   # The path with symlinks resolved (macOS: /var/folders is /private/var/folders);

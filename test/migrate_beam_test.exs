@@ -143,4 +143,28 @@ defmodule ElixirTypeMigrator.MigrateBeamTest do
                ElixirTypeMigrator.migrate(project, work_dir: Path.join(dir, name <> "_work"))
     end
   end
+
+  test "finds the specs of a project that shares its build or is in its own deps/",
+       %{tmp_dir: dir} do
+    project = Path.join(dir, "shared")
+    File.mkdir_p!(Path.join(project, "lib"))
+    File.mkdir_p!(Path.join(project, "deps/shared"))
+
+    File.write!(Path.join(project, "mix.exs"), """
+    defmodule Shared.MixProject do
+      use Mix.Project
+      def project, do: [app: :shared, version: "0.1.0", build_per_environment: false]
+    end
+    """)
+
+    File.write!(Path.join(project, "lib/shared.ex"), """
+    defmodule Shared do
+      @spec bad(atom()) :: :ok
+      def bad(_), do: :error
+    end
+    """)
+
+    assert {:ok, [%{function: "bad", skipped: nil}], [%{kind: :finding}]} =
+             ElixirTypeMigrator.migrate(project, work_dir: Path.join(dir, "work"))
+  end
 end
