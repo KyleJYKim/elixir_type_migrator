@@ -54,7 +54,7 @@ docker run --rm -v /path/to/corpus:/corpus:ro -v "$PWD/out:/out" elixir_type_mig
   mix type.migrate /corpus/a /corpus/b --results /out/results.jsonl
 ```
 
-`results.jsonl` gets one JSON object per project (`status`, the counts, or the `reason`, the
+`results.jsonl` gets one JSON object per project (`status`, the counts and a verdict per `@spec`, or the `reason`, the
 failing `dependency` and the end of the build output). Each project's working copy is deleted
 once it is recorded; `--keep-work-dirs` keeps them.
 

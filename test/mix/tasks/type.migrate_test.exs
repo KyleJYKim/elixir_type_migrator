@@ -166,6 +166,10 @@ defmodule Mix.Tasks.Type.MigrateTest do
       assert failed["reason"] =~ "mix compile exited with status 1"
       assert failed["output"] =~ "does not build"
       assert %{"status" => "ok", "findings" => 1, "dynamic_bodies" => 1} = ok
+
+      verdicts = Map.new(ok["specs"], &{{&1["function"], &1["arity"]}, &1["verdict"]})
+      assert %{{"ok", 1} => "fail", {"run", 1} => "dynamic"} = verdicts
+      assert Enum.count(verdicts, fn {_, v} -> v == "pass" end) == 3
     end
   end
 end

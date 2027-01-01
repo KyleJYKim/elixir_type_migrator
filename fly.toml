@@ -10,6 +10,7 @@ app = "elixir-type-migrator"
 
 [build]
   dockerfile = "Dockerfile"
+  build-target = "service"
 
 [env]
   PORT = "4000"

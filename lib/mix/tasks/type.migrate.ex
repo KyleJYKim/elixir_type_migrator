@@ -36,7 +36,9 @@ defmodule Mix.Tasks.Type.Migrate do
       compiles, so it needs the fork; `--source source --translate-only` does not.
     * `--results FILE` - append one JSON object per project to `FILE` as soon as
       it is done: `project`, `status` (`"ok"` or `"error"`), `seconds`, and either
-      the counts (`contracts`, `skipped`, `findings`, `dynamic_bodies`) or the
+      the counts (`contracts`, `skipped`, `findings`, `dynamic_bodies`) and
+      `specs`, the verdict on each function with a `@spec`
+      (`ElixirTypeMigrator.verdicts/2`; `null` with `--translate-only`), or the
       `reason`, the `dependency` that did not compile (or `null`) and the end of
       the build's `output`. Failures are then data, so the exit status is 0;
       without `--results` it is 1 if any project failed.
@@ -155,7 +157,8 @@ defmodule Mix.Tasks.Type.Migrate do
       contracts: length(annotations),
       skipped: Enum.count(annotations, & &1[:skipped]),
       findings: count.(:finding),
-      dynamic_bodies: count.(:dynamic_body)
+      dynamic_bodies: count.(:dynamic_body),
+      specs: warnings && ElixirTypeMigrator.verdicts(annotations, warnings)
     }
   end
 
