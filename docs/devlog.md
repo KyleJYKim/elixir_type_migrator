@@ -152,3 +152,5 @@
   type contained `dynamic()`, often for a struct it did not resolve. Samples include real errors
   (ex_sdp's `:errror` in a spec, a `nil` the spec leaves out) and strict `term()` (mint's `@opaque`
   struct fields are `term()`, so `conn.transport.setopts/2` is rejected).
+- Fixed: a project that forces coloured output (`config :elixir, ansi_enabled: true`; only
+  mbta/dotcom in the corpus) had all its warnings merged into one finding.

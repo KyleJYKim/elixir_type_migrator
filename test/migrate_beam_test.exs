@@ -167,4 +167,38 @@ defmodule ElixirTypeMigrator.MigrateBeamTest do
     assert {:ok, [%{function: "bad", skipped: nil}], [%{kind: :finding}]} =
              ElixirTypeMigrator.migrate(project, work_dir: Path.join(dir, "work"))
   end
+
+  test "tells the warnings of a project that forces coloured output apart", %{tmp_dir: dir} do
+    project = Path.join(dir, "coloured")
+    File.mkdir_p!(Path.join(project, "lib"))
+    File.mkdir_p!(Path.join(project, "config"))
+
+    File.write!(Path.join(project, "mix.exs"), """
+    defmodule Coloured.MixProject do
+      use Mix.Project
+      def project, do: [app: :coloured, version: "0.1.0"]
+    end
+    """)
+
+    File.write!(Path.join(project, "config/config.exs"), """
+    import Config
+    config :elixir, ansi_enabled: true
+    """)
+
+    File.write!(Path.join(project, "lib/coloured.ex"), """
+    defmodule Coloured do
+      @spec one(atom()) :: :ok
+      def one(_), do: :error
+
+      @spec two(atom()) :: :ok
+      def two(_), do: :error
+    end
+    """)
+
+    assert {:ok, _, warnings} =
+             ElixirTypeMigrator.migrate(project, work_dir: Path.join(dir, "work"))
+
+    assert ["one", "two"] = warnings |> Enum.map(& &1.function) |> Enum.sort()
+    refute Enum.any?(warnings, &(&1.message =~ "\e["))
+  end
 end

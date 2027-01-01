@@ -333,6 +333,10 @@ defmodule ElixirTypeMigrator.Checker do
         stderr_to_stdout: true
       )
 
+    # A project can force colours (`config :elixir, ansi_enabled: true`), which
+    # would hide the "warning:" headers from parse_warnings/1.
+    output = String.replace(output, ~r/\e\[[0-9;]*m/, "")
+
     cond do
       status != 0 -> {:error, "#{label} exited with status #{status} (MIX_ENV=#{env})", output}
       output =~ ~r/\*\* \(\w*Error\)/ -> {:error, "#{label} raised (MIX_ENV=#{env})", output}
