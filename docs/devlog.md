@@ -143,3 +143,14 @@
 - Fixed: warnings from an umbrella's apps were dropped, because the compiler names their files
   relative to the app, so umbrella projects seemed to have none.
 - Projects that turn warnings into errors are now compiled with `--no-warnings-as-errors`.
+- Fixed: projects with `build_per_environment: false` (elixir, elixir-ls, db_connection) build into
+  `_build/shared`, and dialyxir has a copy of itself in `deps/`; all four reported no specs.
+- faker 0.17 to 0.19.0-alpha.1 has raw U+0085, U+2028 and U+2029 in strings, which Elixir 1.21 rejects.
+  The corpus run mounts the thesis copy's hand-patched `string.ex`; the tool itself does not.
+- Specs that passed in the thesis and fail now (536 outside umbrellas, 273 of 401 projects run):
+  262 are return mismatches, 179 argument mismatches, the rest smaller kinds. In 422 of them the thesis
+  type contained `dynamic()`, often for a struct it did not resolve. Samples include real errors
+  (ex_sdp's `:errror` in a spec, a `nil` the spec leaves out) and strict `term()` (mint's `@opaque`
+  struct fields are `term()`, so `conn.transport.setopts/2` is rejected).
+- Fixed: a project that forces coloured output (`config :elixir, ansi_enabled: true`; only
+  mbta/dotcom in the corpus) had all its warnings merged into one finding.
